@@ -12,9 +12,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+import re
 import tkinter as tk
 
 import qqtang_common as q
+
+
+def natural_key(s: str) -> list[int | str]:
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", s)]
 
 
 VIEW_ORIGINAL = "original"
@@ -810,9 +815,11 @@ class TechniqueEditorApp:
             self.current_path_key = self._path_key(select_path)
 
     @staticmethod
-    def _entry_sort_key(entry: TechniqueEntry) -> tuple[bytes, float, str]:
+    def _entry_sort_key(
+        entry: TechniqueEntry,
+    ) -> tuple[list[int | str], float, str]:
         return (
-            entry.name.encode("utf-8"),
+            natural_key(entry.name),
             entry.created,
             entry.path.name.casefold(),
         )
