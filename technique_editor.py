@@ -671,8 +671,14 @@ class TechniqueEditorApp:
 
     def _set_initial_sashes(self) -> None:
         self._sash_job = None
+        width = self.paned.winfo_width()
+        if width <= 1:
+            # The after_idle callback can run before the paned window has
+            # received its first real geometry; placing sashes now collapses
+            # the left and center panes to a few pixels.
+            self._sash_job = self.root.after(20, self._set_initial_sashes)
+            return
         try:
-            width = self.paned.winfo_width()
             self.paned.sashpos(0, min(360, max(280, width // 4)))
             self.paned.sashpos(1, max(width - 365, width // 2))
         except tk.TclError:
