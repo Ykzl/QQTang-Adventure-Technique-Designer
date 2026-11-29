@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.tmp
+*.log
+
+# OS/editor metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/

@@ -1,0 +1,1177 @@
+{
+  "name": "永冬之巅",
+  "width": 15,
+  "height": 13,
+  "cells": [
+    {
+      "x": 0,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 2,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 3,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 4,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 5,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 6,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 7,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 8,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 9,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 10,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 11,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 12,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 13,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 14,
+      "y": 0,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 1,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 5,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 7,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 8,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 9,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 11,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 1,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 1,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 2,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 5,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 7,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 8,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 9,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 11,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 2,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 2,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 3,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 5,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 7,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 8,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 9,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 11,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 3,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 3,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 4,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 4,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 5,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 7,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 8,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 9,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 4,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 11,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 4,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 4,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 5,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 5,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 5,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 5,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 5,
+      "y": 5,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 5,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 7,
+      "y": 5,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 8,
+      "y": 5,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 9,
+      "y": 5,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 5,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 11,
+      "y": 5,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 5,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 5,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 5,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 6,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 6,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 6,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 6,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 6,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 5,
+      "y": 6,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 6,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 7,
+      "y": 6,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 8,
+      "y": 6,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 9,
+      "y": 6,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 6,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 11,
+      "y": 6,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 6,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 6,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 6,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 7,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 7,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 7,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 7,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 7,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 5,
+      "y": 7,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 7,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 7,
+      "y": 7,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 8,
+      "y": 7,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 9,
+      "y": 7,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 7,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 11,
+      "y": 7,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 7,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 7,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 7,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 8,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 8,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 5,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 7,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 8,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 9,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 8,
+      "color": "808080",
+      "obstacle": true
+    },
+    {
+      "x": 11,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 8,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 8,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 9,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 5,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 7,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 8,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 9,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 11,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 9,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 9,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 10,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 5,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 7,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 8,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 9,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 11,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 10,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 10,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 11,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 2,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 3,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 4,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 5,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 6,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 7,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 8,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 9,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 10,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 11,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 12,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 13,
+      "y": 11,
+      "color": "C0E0FF",
+      "obstacle": false
+    },
+    {
+      "x": 14,
+      "y": 11,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 0,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 1,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 2,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 3,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 4,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 5,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 6,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 7,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 8,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 9,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 10,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 11,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 12,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 13,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    },
+    {
+      "x": 14,
+      "y": 12,
+      "color": "0080FF",
+      "obstacle": true
+    }
+  ]
+}

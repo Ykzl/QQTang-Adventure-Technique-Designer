@@ -1,0 +1,1469 @@
+"""QQ 堂招式编辑器。
+
+运行：
+    python technique_editor.py
+
+招式文件默认保存在本程序旁边的 techniques/ 目录，关联地图从 maps/ 读取。
+仅使用 Python 标准库（tkinter）。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+import tkinter as tk
+
+import qqtang_common as q
+
+
+@dataclass
+class EntryView:
+    name: str
+    difficulty: int
+    max_multiplier: int | None
+    segments: int | None
+    steps: int
+    bubble_count: int
+    thumbnail: tk.PhotoImage | None
+
+
+@dataclass
+class TechniqueEntry:
+    path: Path
+    data: q.TechniqueData
+    created: float
+    name: str
+    difficulty: int
+    max_multiplier: int | None
+    segments: int | None
+    steps: int
+    bubble_count: int
+    thumbnail: tk.PhotoImage | None
+    saved: EntryView | None = None
+
+
+class TechniqueCanvas(q.ChunkCanvas):
+    def __init__(self, master: tk.Misc, app: "TechniqueEditorApp") -> None:
+        self.app = app
+        self.map_data: q.MapData | None = None
+        self.technique: q.TechniqueData | None = None
+        super().__init__(master, background="#374151", on_view_change=app.on_view_change)
+
+    # -- content ---------------------------------------------------------
+
+    def set_content(
+        self,
+        map_data: q.MapData | None,
+        technique: q.TechniqueData | None,
+    ) -> None:
+        self.map_data = map_data
+        self.technique = technique
+        if map_data is None:
+            self.set_map(0, 0)
+        else:
+            self.set_map(map_data.width, map_data.height)
+
+    def draw_chunk(self, chunk_x: int, chunk_y: int, tag: str) -> None:
+        if self.map_data is None:
+            return
+        self.draw_chunk_background(chunk_x, chunk_y, tag, self.map_data.color_at)
+
+    def on_map_changed(self) -> None:
+        self.redraw_all_bubbles()
+
+    def on_zoom(self) -> None:
+        self.redraw_all_bubbles()
+
+    # -- bubble overlays -------------------------------------------------
+
+    @staticmethod
+    def _cell_tag(x: int, y: int) -> str:
+        return f"bubble_cell_{x}_{y}"
+
+    def redraw_all_bubbles(self) -> None:
+        self.canvas.delete("bubble_overlay")
+        if self.technique is None or self.map_data is None:
+            return
+        cells = sorted({(bubble.x, bubble.y) for bubble in self.technique.bubbles})
+        for x, y in cells:
+            self._draw_bubble_cell(x, y)
+        self._lower_background()
+
+    def refresh_bubble_cells(self, cells: set[tuple[int, int]]) -> None:
+        for x, y in cells:
+            self.redraw_bubble_cell(x, y)
+        self._lower_background()
+
+    def redraw_bubble_cell(self, x: int, y: int) -> None:
+        self.canvas.delete(self._cell_tag(x, y))
+        self._draw_bubble_cell(x, y)
+        self._lower_background()
+
+    def _draw_bubble_cell(self, x: int, y: int) -> None:
+        if self.technique is None or self.map_data is None:
+            return
+        bubbles = self.technique.bubbles_at(x, y)
+        if not bubbles:
+            return
+        size = self.cell_size
+        cell_tag = self._cell_tag(x, y)
+        selected_id = self.app.selected_id
+        normal_width = 2 if size >= 12 else 1
+
+        for index, bubble in enumerate(bubbles):
+            offset = index * 0.08 * size
+            center_x = self.margin + (x + 0.5) * size + offset
+            center_y = self.margin + (y + 0.5) * size + offset
+            radius = size / 2.0
+            color = q.bubble_color(bubble.after)
+            selected = bubble.id == selected_id
+            outline_width = normal_width + (2 if selected else 0)
+            self.canvas.create_oval(
+                center_x - radius,
+                center_y - radius,
+                center_x + radius,
+                center_y + radius,
+                outline=color,
+                width=outline_width,
+                tags=("bubble_overlay", cell_tag),
+            )
+
+            text = str(bubble.id)
+            font_size = max(6, int(size * 0.38))
+            if len(text) > 2:
+                font_size = max(6, int(size * 0.78 / len(text)))
+            self.canvas.create_text(
+                center_x,
+                center_y,
+                text=text,
+                fill=color,
+                font=("Segoe UI", font_size, "bold"),
+                tags=("bubble_overlay", cell_tag),
+            )
+
+    def _lower_background(self) -> None:
+        try:
+            self.canvas.tag_lower("map_bg")
+        except tk.TclError:
+            pass
+
+
+class TechniqueEditorApp:
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.technique: q.TechniqueData | None = None
+        self.map_data: q.MapData | None = None
+        self.current_path: Path | None = None
+        self.current_path_key: str | None = None
+        self.current_stats: q.TechniqueStats | None = None
+        self.selected_id: int | None = None
+        self.dirty = False
+
+        self.entries: list[TechniqueEntry] = []
+        self.entries_by_path: dict[str, TechniqueEntry] = {}
+        self.load_warnings: list[str] = []
+
+        self._syncing = False
+        self._filter_job: str | None = None
+        self._card_job: str | None = None
+        self._thumb_refs: list[tk.PhotoImage] = []
+
+        self.name_var = tk.StringVar(root)
+        self.map_name_var = tk.StringVar(root, value="—")
+        self.map_file_var = tk.StringVar(root, value="")
+        self.difficulty_var = tk.StringVar(root, value="0")
+        self.max_var = tk.StringVar(root, value="—")
+        self.segments_var = tk.StringVar(root, value="—")
+        self.steps_var = tk.StringVar(root, value="—")
+        self.bubble_count_var = tk.StringVar(root, value="—")
+        self.selected_title_var = tk.StringVar(root, value="未选中步骤")
+        self.id_var = tk.StringVar(root)
+        self.after_var = tk.StringVar(root)
+        self.search_var = tk.StringVar(root)
+        self.count_var = tk.StringVar(root, value="共 0 个招式")
+        self.status_var = tk.StringVar(root, value="就绪")
+        self.cursor_var = tk.StringVar(root, value="坐标：—")
+        self.zoom_var = tk.StringVar(root, value="缩放：28 像素/格")
+
+        self._build_ui()
+        self._bind_events()
+
+        self.name_var.trace_add("write", self._on_name_changed)
+        self.search_var.trace_add("write", self._on_search_changed)
+        self.desc_text.bind("<<Modified>>", self._on_description_modified)
+
+        self.reload_library()
+        self.show_empty("从左侧打开招式，或点击“新建”开始。")
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self._sash_job: str | None = self.root.after_idle(self._set_initial_sashes)
+        self._update_zoom_label()
+
+    # ==================================================================
+    # UI construction
+    # ==================================================================
+
+    def _build_ui(self) -> None:
+        self.root.rowconfigure(1, weight=1)
+        self.root.columnconfigure(0, weight=1)
+
+        toolbar = ttk.Frame(self.root, padding=(10, 8, 10, 6))
+        toolbar.grid(row=0, column=0, sticky="ew")
+        toolbar.columnconfigure(10, weight=1)
+        ttk.Button(toolbar, text="新建", command=self.new_technique).grid(
+            row=0, column=0, padx=(0, 4)
+        )
+        ttk.Button(toolbar, text="打开", command=self.open_technique_file).grid(
+            row=0, column=1, padx=4
+        )
+        ttk.Button(toolbar, text="保存", command=self.save_current).grid(
+            row=0, column=2, padx=4
+        )
+        ttk.Button(toolbar, text="另存为", command=self.save_as).grid(
+            row=0, column=3, padx=(4, 12)
+        )
+        ttk.Separator(toolbar, orient=tk.VERTICAL).grid(row=0, column=4, sticky="ns", padx=4)
+        ttk.Label(
+            toolbar,
+            text="左键：放置/选中　右键：删除　Ctrl+左键：重叠创建　Ctrl+滚轮：缩放",
+            style="Hint.TLabel",
+        ).grid(row=0, column=10, sticky="e")
+
+        self.paned = ttk.Panedwindow(self.root, orient=tk.HORIZONTAL)
+        self.paned.grid(row=1, column=0, sticky="nsew", padx=10)
+        self._build_left_panel()
+        self._build_center_panel()
+        self._build_right_panel()
+
+        status = ttk.Frame(self.root, padding=(10, 4, 10, 7))
+        status.grid(row=2, column=0, sticky="ew")
+        status.columnconfigure(1, weight=1)
+        ttk.Label(status, textvariable=self.cursor_var, style="Status.TLabel").grid(
+            row=0, column=0, sticky="w"
+        )
+        ttk.Label(status, textvariable=self.status_var, style="Status.TLabel").grid(
+            row=0, column=1, sticky="w", padx=16
+        )
+        ttk.Label(status, textvariable=self.zoom_var, style="Status.TLabel").grid(
+            row=0, column=2, sticky="e"
+        )
+
+    def _build_left_panel(self) -> None:
+        self.left_panel = ttk.Frame(self.paned, padding=(10, 10, 4, 8))
+        self.left_panel.columnconfigure(0, weight=1)
+        self.left_panel.rowconfigure(3, weight=1)
+        self.paned.add(self.left_panel, weight=0)
+
+        header = ttk.Frame(self.left_panel)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        header.columnconfigure(0, weight=1)
+        ttk.Label(header, text="招式一览", font=q.ui_font(self.root, 12, "bold")).grid(
+            row=0, column=0, sticky="w"
+        )
+        ttk.Label(header, textvariable=self.count_var, style="Status.TLabel").grid(
+            row=0, column=1, sticky="e"
+        )
+
+        search_label = ttk.Frame(self.left_panel)
+        search_label.grid(row=1, column=0, sticky="ew")
+        search_label.columnconfigure(0, weight=1)
+        ttk.Label(search_label, text="筛选（空格分隔，例如 难度>3 最高倍数>=4）", style="Hint.TLabel").grid(
+            row=0, column=0, sticky="w"
+        )
+        search_row = ttk.Frame(self.left_panel)
+        search_row.grid(row=2, column=0, sticky="ew", pady=(3, 6))
+        search_row.columnconfigure(0, weight=1)
+        self.search_entry = ttk.Entry(search_row, textvariable=self.search_var)
+        self.search_entry.grid(row=0, column=0, sticky="ew")
+        ttk.Button(search_row, text="清除", width=5, command=self._clear_filter).grid(
+            row=0, column=1, padx=(5, 0)
+        )
+
+        list_frame = ttk.Frame(self.left_panel)
+        list_frame.grid(row=3, column=0, sticky="nsew")
+        list_frame.rowconfigure(0, weight=1)
+        list_frame.columnconfigure(0, weight=1)
+        self.list_canvas = tk.Canvas(
+            list_frame,
+            background="#EEF2F7",
+            highlightthickness=0,
+            borderwidth=0,
+        )
+        self.list_scrollbar = ttk.Scrollbar(
+            list_frame, orient=tk.VERTICAL, command=self.list_canvas.yview
+        )
+        self.list_canvas.configure(yscrollcommand=self.list_scrollbar.set)
+        self.list_canvas.grid(row=0, column=0, sticky="nsew")
+        self.list_scrollbar.grid(row=0, column=1, sticky="ns")
+        self.list_inner = tk.Frame(self.list_canvas, background="#EEF2F7")
+        self._list_window = self.list_canvas.create_window(
+            (0, 0), window=self.list_inner, anchor="nw"
+        )
+        self.list_inner.bind("<Configure>", self._on_list_inner_configure)
+        self.list_canvas.bind("<Configure>", self._on_list_canvas_configure)
+        self.list_canvas.bind("<MouseWheel>", self._on_list_mousewheel)
+        self.list_canvas.bind("<Button-4>", self._on_list_mousewheel_linux)
+        self.list_canvas.bind("<Button-5>", self._on_list_mousewheel_linux)
+        self.list_inner.bind("<MouseWheel>", self._on_list_mousewheel, add="+")
+        self.list_inner.bind("<Button-4>", self._on_list_mousewheel_linux, add="+")
+        self.list_inner.bind("<Button-5>", self._on_list_mousewheel_linux, add="+")
+
+    def _build_center_panel(self) -> None:
+        self.center_panel = ttk.Frame(self.paned, padding=(4, 10, 4, 8))
+        self.center_panel.rowconfigure(0, weight=1)
+        self.center_panel.columnconfigure(0, weight=1)
+        self.paned.add(self.center_panel, weight=1)
+
+        self.view = TechniqueCanvas(self.center_panel, self)
+        self.view.grid(row=0, column=0, sticky="nsew")
+
+        self.center_hint = tk.Label(
+            self.center_panel,
+            text="",
+            background="#1F2937",
+            foreground="#E5E7EB",
+            padx=22,
+            pady=14,
+            justify=tk.CENTER,
+            font=q.ui_font(self.root, 11),
+        )
+        # The hint is placed over the canvas when no technique is open.
+
+    def _build_right_panel(self) -> None:
+        self.right_panel = ttk.Frame(self.paned, padding=(4, 10, 10, 8))
+        self.right_panel.columnconfigure(0, weight=1)
+        self.paned.add(self.right_panel, weight=0)
+
+        technique_frame = ttk.LabelFrame(
+            self.right_panel, text="招式属性", style="Section.TLabelframe", padding=9
+        )
+        technique_frame.grid(row=0, column=0, sticky="ew")
+        technique_frame.columnconfigure(1, weight=1)
+
+        ttk.Label(technique_frame, text="名称").grid(row=0, column=0, sticky="w", pady=3)
+        self.name_entry = ttk.Entry(technique_frame, textvariable=self.name_var)
+        self.name_entry.grid(row=0, column=1, sticky="ew", padx=(8, 0), pady=3)
+
+        ttk.Label(technique_frame, text="地图").grid(row=1, column=0, sticky="nw", pady=3)
+        self.map_entry = ttk.Entry(
+            technique_frame, textvariable=self.map_name_var, state="readonly"
+        )
+        self.map_entry.grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=3)
+        ttk.Label(
+            technique_frame,
+            textvariable=self.map_file_var,
+            style="Hint.TLabel",
+        ).grid(row=2, column=1, sticky="w", padx=(8, 0))
+
+        ttk.Label(technique_frame, text="难度").grid(row=3, column=0, sticky="w", pady=3)
+        self.difficulty_spin = ttk.Spinbox(
+            technique_frame,
+            from_=0,
+            to=10,
+            width=6,
+            textvariable=self.difficulty_var,
+            command=self._commit_difficulty,
+        )
+        self.difficulty_spin.grid(row=3, column=1, sticky="w", padx=(8, 0), pady=3)
+        self.difficulty_spin.bind("<FocusOut>", lambda _e: self._commit_difficulty())
+        self.difficulty_spin.bind("<Return>", lambda _e: self._commit_difficulty())
+
+        ttk.Label(technique_frame, text="简介").grid(
+            row=4, column=0, sticky="nw", pady=(6, 3)
+        )
+        self.desc_text = tk.Text(
+            technique_frame,
+            height=4,
+            width=24,
+            wrap=tk.WORD,
+            relief=tk.SOLID,
+            borderwidth=1,
+            highlightthickness=0,
+        )
+        self.desc_text.grid(row=4, column=1, sticky="ew", padx=(8, 0), pady=(6, 3))
+
+        stats_frame = ttk.LabelFrame(
+            self.right_panel, text="统计", style="Section.TLabelframe", padding=9
+        )
+        stats_frame.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        stats_frame.columnconfigure(1, weight=1)
+        stat_rows = (
+            ("最高倍数", self.max_var),
+            ("段数", self.segments_var),
+            ("步数", self.steps_var),
+            ("泡泡数量", self.bubble_count_var),
+        )
+        for row, (label, variable) in enumerate(stat_rows):
+            ttk.Label(stats_frame, text=label).grid(row=row, column=0, sticky="w", pady=2)
+            ttk.Label(stats_frame, textvariable=variable).grid(
+                row=row, column=1, sticky="e", pady=2
+            )
+
+        step_frame = ttk.LabelFrame(
+            self.right_panel, text="选中步骤", style="Section.TLabelframe", padding=9
+        )
+        step_frame.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        step_frame.columnconfigure(1, weight=1)
+        ttk.Label(step_frame, textvariable=self.selected_title_var, style="Hint.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 6)
+        )
+        ttk.Label(step_frame, text="id").grid(row=1, column=0, sticky="w", pady=3)
+        self.id_spin = ttk.Spinbox(
+            step_frame,
+            from_=1,
+            to=2_000_000_000,
+            width=10,
+            textvariable=self.id_var,
+            command=self._apply_step_properties,
+        )
+        self.id_spin.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=3)
+        self.id_spin.bind("<FocusOut>", lambda _e: self._apply_step_properties())
+        self.id_spin.bind("<Return>", lambda _e: self._apply_step_properties())
+
+        ttk.Label(step_frame, text="after").grid(row=2, column=0, sticky="w", pady=3)
+        self.after_spin = ttk.Spinbox(
+            step_frame,
+            from_=0,
+            to=2_000_000_000,
+            width=10,
+            textvariable=self.after_var,
+            command=self._apply_step_properties,
+        )
+        self.after_spin.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=3)
+        self.after_spin.bind("<FocusOut>", lambda _e: self._apply_step_properties())
+        self.after_spin.bind("<Return>", lambda _e: self._apply_step_properties())
+
+        ttk.Label(
+            step_frame,
+            text="id 决定步骤顺序；after 表示在 id 为多少的泡泡爆炸后加入。\n"
+            "若新 id 与其它步骤冲突，则两者交换 id。",
+            style="Hint.TLabel",
+            wraplength=270,
+            justify=tk.LEFT,
+        ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(7, 0))
+
+        self._set_right_controls_enabled(False)
+
+    # ==================================================================
+    # Bindings and small UI helpers
+    # ==================================================================
+
+    def _bind_events(self) -> None:
+        canvas = self.view.canvas
+        canvas.bind("<Button-1>", self._on_canvas_left)
+        canvas.bind("<Button-3>", self._on_canvas_right)
+        canvas.bind("<Motion>", self._on_canvas_motion, add="+")
+        canvas.bind("<Leave>", self._on_canvas_leave, add="+")
+
+        self.root.bind_all("<Control-n>", self._shortcut_new)
+        self.root.bind_all("<Control-N>", self._shortcut_new)
+        self.root.bind_all("<Control-o>", self._shortcut_open)
+        self.root.bind_all("<Control-O>", self._shortcut_open)
+        self.root.bind_all("<Control-s>", self._shortcut_save)
+        self.root.bind_all("<Control-S>", self._shortcut_save)
+
+    def _set_initial_sashes(self) -> None:
+        self._sash_job = None
+        try:
+            width = self.paned.winfo_width()
+            self.paned.sashpos(0, min(360, max(280, width // 4)))
+            self.paned.sashpos(1, max(width - 365, width // 2))
+        except tk.TclError:
+            pass
+
+    def on_view_change(self) -> None:
+        self._update_zoom_label()
+
+    def _update_zoom_label(self) -> None:
+        if hasattr(self, "zoom_var"):
+            self.zoom_var.set(f"缩放：{self.view.cell_size} 像素/格")
+
+    def _update_title(self) -> None:
+        if self.technique is None:
+            self.root.title("招式编辑器")
+            return
+        name = self.technique.name.strip() or "未命名"
+        filename = self.current_path.name if self.current_path else "未保存"
+        star = " *" if self.dirty else ""
+        self.root.title(f"招式编辑器 - {name}{star} - {filename}")
+
+    def _mark_dirty(self) -> None:
+        if not self.dirty:
+            self.dirty = True
+            self._update_title()
+
+    def _set_right_controls_enabled(self, enabled: bool) -> None:
+        state = tk.NORMAL if enabled else tk.DISABLED
+        self.name_entry.configure(state=state)
+        self.difficulty_spin.configure(state=state)
+        self.desc_text.configure(state=state)
+
+    # ==================================================================
+    # Left library
+    # ==================================================================
+
+    @staticmethod
+    def _path_key(path: Path | str) -> str:
+        return str(Path(path).resolve(strict=False)).casefold()
+
+    def map_path_for(self, map_filename: str) -> Path:
+        return q.MAPS_DIR / Path(map_filename).name
+
+    def reload_library(self, select_path: Path | None = None) -> None:
+        """Re-read techniques/ from disk.  Called at startup/new/save only."""
+        q.ensure_data_dirs()
+        entries: list[TechniqueEntry] = []
+        warnings: list[str] = []
+        paths = sorted(
+            (path for path in q.TECHNIQUES_DIR.iterdir() if path.is_file() and path.suffix.lower() == ".json"),
+            key=lambda path: path.name.casefold(),
+        )
+        for path in paths:
+            try:
+                payload = q.read_json_file(path)
+                if not isinstance(payload, dict):
+                    raise ValueError("根节点不是对象")
+                map_field = payload.get("map")
+                if not isinstance(map_field, str) or not map_field.strip():
+                    raise ValueError("缺少地图文件名")
+                map_path = self.map_path_for(map_field)
+                map_data: q.MapData | None = None
+                map_problem: str | None = None
+                if not map_path.exists():
+                    map_problem = f"地图不存在：{map_path.name}"
+                else:
+                    try:
+                        map_data = q.MapData.load(map_path)
+                    except Exception as exc:
+                        map_problem = f"地图读取失败：{exc}"
+
+                if map_data is not None:
+                    technique = q.TechniqueData.from_payload(
+                        payload, map_data.width, map_data.height
+                    )
+                    stats = q.compute_technique_stats(map_data, technique)
+                else:
+                    technique = q.TechniqueData.from_payload(payload)
+                    stats = q.TechniqueStats(
+                        None, None, technique.steps(), len(technique.bubbles), map_problem
+                    )
+
+                thumbnail = q.build_thumbnail(map_data, technique.bubbles, self.root)
+                stat = path.stat()
+                created = float(getattr(stat, "st_birthtime", stat.st_ctime))
+                entry = TechniqueEntry(
+                    path=path,
+                    data=technique,
+                    created=created,
+                    name=technique.name,
+                    difficulty=technique.difficulty,
+                    max_multiplier=stats.max_multiplier,
+                    segments=stats.segments,
+                    steps=stats.steps,
+                    bubble_count=stats.bubble_count,
+                    thumbnail=thumbnail,
+                )
+                entry.saved = self._snapshot(entry)
+                entries.append(entry)
+                if map_problem:
+                    warnings.append(f"{path.name}：{map_problem}")
+            except Exception as exc:
+                warnings.append(f"{path.name}：无法读取（{exc}）")
+
+        entries.sort(key=self._entry_sort_key)
+        self.entries = entries
+        self.entries_by_path = {self._path_key(entry.path): entry for entry in entries}
+        self.load_warnings = warnings
+        self._refresh_library_view()
+
+        if warnings:
+            self.status_var.set(f"招式列表已读取；{len(warnings)} 个文件或地图有问题")
+        else:
+            self.status_var.set(f"招式列表已读取，共 {len(entries)} 个招式")
+        if select_path is not None:
+            self.current_path = Path(select_path)
+            self.current_path_key = self._path_key(select_path)
+
+    @staticmethod
+    def _entry_sort_key(entry: TechniqueEntry) -> tuple[bytes, float, str]:
+        return (
+            entry.name.encode("utf-8"),
+            entry.created,
+            entry.path.name.casefold(),
+        )
+
+    @staticmethod
+    def _snapshot(entry: TechniqueEntry) -> EntryView:
+        return EntryView(
+            entry.name,
+            entry.difficulty,
+            entry.max_multiplier,
+            entry.segments,
+            entry.steps,
+            entry.bubble_count,
+            entry.thumbnail,
+        )
+
+    def _current_entry(self) -> TechniqueEntry | None:
+        if self.current_path_key is None:
+            return None
+        return self.entries_by_path.get(self.current_path_key)
+
+    def _restore_current_entry_preview(self) -> None:
+        entry = self._current_entry()
+        if entry is None or entry.saved is None:
+            return
+        saved = entry.saved
+        entry.name = saved.name
+        entry.difficulty = saved.difficulty
+        entry.max_multiplier = saved.max_multiplier
+        entry.segments = saved.segments
+        entry.steps = saved.steps
+        entry.bubble_count = saved.bubble_count
+        entry.thumbnail = saved.thumbnail
+
+    def _schedule_library_refresh(self) -> None:
+        if self._card_job is not None:
+            try:
+                self.root.after_cancel(self._card_job)
+            except tk.TclError:
+                pass
+        self._card_job = self.root.after(100, self._run_card_refresh)
+
+    def _run_card_refresh(self) -> None:
+        self._card_job = None
+        self._refresh_library_view()
+
+    def _refresh_library_view(self) -> None:
+        if not hasattr(self, "list_inner"):
+            return
+        self.entries.sort(key=self._entry_sort_key)
+        tokens = q.parse_search_tokens(self.search_var.get())
+        visible = [
+            entry
+            for entry in self.entries
+            if q.matches_search(
+                entry.name,
+                entry.difficulty,
+                entry.max_multiplier,
+                entry.segments,
+                entry.steps,
+                entry.bubble_count,
+                tokens,
+            )
+        ]
+
+        total = len(self.entries)
+        if tokens:
+            self.count_var.set(f"{len(visible)} / {total} 个招式")
+        else:
+            self.count_var.set(f"共 {total} 个招式")
+
+        yview = self.list_canvas.yview()
+        for child in self.list_inner.winfo_children():
+            child.destroy()
+        self._thumb_refs.clear()
+
+        if not visible:
+            message = (
+                "没有匹配的招式"
+                if total > 0
+                else "尚无招式。点击“新建”创建第一个招式。"
+            )
+            tk.Label(
+                self.list_inner,
+                text=message,
+                background="#EEF2F7",
+                foreground="#6B7280",
+                wraplength=280,
+                justify=tk.LEFT,
+                padx=12,
+                pady=18,
+            ).pack(fill=tk.X, padx=4, pady=4)
+        else:
+            for entry in visible:
+                self._create_card(entry)
+
+        self.list_inner.update_idletasks()
+        self.list_canvas.configure(scrollregion=self.list_canvas.bbox("all"))
+        if yview and total > 0:
+            try:
+                self.list_canvas.yview_moveto(yview[0])
+            except tk.TclError:
+                pass
+
+    def _create_card(self, entry: TechniqueEntry) -> None:
+        is_current = (
+            self.current_path_key is not None
+            and self._path_key(entry.path) == self.current_path_key
+        )
+        bg = "#DBEAFE" if is_current else "#FFFFFF"
+        border = "#2563EB" if is_current else "#CBD5E1"
+        card = tk.Frame(
+            self.list_inner,
+            background=bg,
+            highlightbackground=border,
+            highlightcolor=border,
+            highlightthickness=1,
+        )
+        card.pack(fill=tk.X, padx=4, pady=3)
+        body = tk.Frame(card, background=bg)
+        body.pack(fill=tk.X, padx=7, pady=6)
+        body.columnconfigure(1, weight=1)
+
+        info = tk.Frame(body, background=bg)
+        if entry.thumbnail is not None:
+            thumb = tk.Label(body, image=entry.thumbnail, background=bg, borderwidth=0)
+            thumb.grid(row=0, column=0, rowspan=4, sticky="nw", padx=(0, 7))
+            self._thumb_refs.append(entry.thumbnail)
+            clickable = [card, body, info, thumb]
+        else:
+            clickable = [card, body, info]
+        info.grid(row=0, column=1, sticky="nsew")
+
+        delete_label = tk.Label(
+            body,
+            text="删除",
+            background=bg,
+            foreground="#DC2626",
+            cursor="hand2",
+            font=q.ui_font(self.root, 9),
+        )
+        delete_label.grid(row=0, column=2, sticky="ne", padx=(5, 0))
+        delete_label.bind(
+            "<Button-1>",
+            lambda _event, p=entry.path: self._delete_entry(p),
+        )
+
+        name_text = entry.name.strip() or "未命名"
+        name_label = tk.Label(
+            info,
+            text=name_text,
+            background=bg,
+            foreground="#111827",
+            anchor="w",
+            justify=tk.LEFT,
+            wraplength=205,
+            font=q.ui_font(self.root, 10, "bold"),
+        )
+        name_label.grid(row=0, column=0, sticky="ew", pady=(0, 2))
+        info.columnconfigure(0, weight=1)
+
+        max_text = (
+            "数据非法" if entry.max_multiplier is None else str(entry.max_multiplier)
+        )
+        segments_text = "数据非法" if entry.segments is None else str(entry.segments)
+        row1 = tk.Label(
+            info,
+            text=f"难度 {entry.difficulty}    段数 {segments_text}",
+            background=bg,
+            foreground="#374151",
+            anchor="w",
+        )
+        row1.grid(row=1, column=0, sticky="ew")
+        row2 = tk.Label(
+            info,
+            text=f"最高倍数 {max_text}    步数 {entry.steps}",
+            background=bg,
+            foreground="#374151",
+            anchor="w",
+        )
+        row2.grid(row=2, column=0, sticky="ew")
+        row3 = tk.Label(
+            info,
+            text=f"泡泡数量 {entry.bubble_count}",
+            background=bg,
+            foreground="#374151",
+            anchor="w",
+        )
+        row3.grid(row=3, column=0, sticky="ew")
+        clickable.extend([name_label, row1, row2, row3])
+
+        handler = lambda _event, p=entry.path: self._open_entry_by_path(p)
+        for widget in clickable:
+            try:
+                widget.configure(cursor="hand2")
+            except tk.TclError:
+                pass
+            widget.bind("<Button-1>", handler)
+        self._bind_wheel_recursive(card)
+
+    def _bind_wheel_recursive(self, widget: tk.Misc) -> None:
+        widget.bind("<MouseWheel>", self._on_list_mousewheel, add="+")
+        widget.bind("<Button-4>", self._on_list_mousewheel_linux, add="+")
+        widget.bind("<Button-5>", self._on_list_mousewheel_linux, add="+")
+        for child in widget.winfo_children():
+            self._bind_wheel_recursive(child)
+
+    def _on_list_inner_configure(self, _event: tk.Event) -> None:
+        self.list_canvas.configure(scrollregion=self.list_canvas.bbox("all"))
+
+    def _on_list_canvas_configure(self, event: tk.Event) -> None:
+        self.list_canvas.itemconfigure(self._list_window, width=max(1, event.width))
+        self.list_canvas.configure(scrollregion=self.list_canvas.bbox("all"))
+
+    def _on_list_mousewheel(self, event: tk.Event) -> str:
+        units = -1 if event.delta > 0 else 1
+        self.list_canvas.yview_scroll(units, "units")
+        return "break"
+
+    def _on_list_mousewheel_linux(self, event: tk.Event) -> str:
+        self.list_canvas.yview_scroll(-1 if event.num == 4 else 1, "units")
+        return "break"
+
+    def _on_search_changed(self, *_args: object) -> None:
+        if self._filter_job is not None:
+            try:
+                self.root.after_cancel(self._filter_job)
+            except tk.TclError:
+                pass
+        self._filter_job = self.root.after(80, self._run_filter_refresh)
+
+    def _run_filter_refresh(self) -> None:
+        self._filter_job = None
+        self._refresh_library_view()
+
+    def _clear_filter(self) -> None:
+        self.search_var.set("")
+
+    # ==================================================================
+    # Current technique lifecycle
+    # ==================================================================
+
+    def show_empty(self, message: str) -> None:
+        self.technique = None
+        self.map_data = None
+        self.current_path = None
+        self.current_path_key = None
+        self.current_stats = None
+        self.selected_id = None
+        self.dirty = False
+        self.view.set_content(None, None)
+        self.center_hint.configure(text=message)
+        self.center_hint.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
+        self._sync_right_panel()
+        self._update_title()
+        self._refresh_library_view()
+        self._update_zoom_label()
+
+    def _set_current(
+        self,
+        technique: q.TechniqueData,
+        map_data: q.MapData,
+        path: Path | None,
+    ) -> None:
+        self.technique = technique
+        self.map_data = map_data
+        self.current_path = Path(path) if path is not None else None
+        self.current_path_key = self._path_key(path) if path is not None else None
+        self.selected_id = None
+        self.dirty = False
+        self.current_stats = q.compute_technique_stats(map_data, technique)
+
+        self.center_hint.place_forget()
+        self.view.set_content(map_data, technique)
+        self._sync_right_panel()
+        self._update_title()
+        self._refresh_library_view()
+        self._update_zoom_label()
+
+    def _confirm_discard(self) -> bool:
+        # A spinbox may still hold text that has not emitted FocusOut/Return.
+        self._commit_all_edits()
+        if not self.dirty:
+            return True
+        answer = messagebox.askyesnocancel(
+            "未保存的招式",
+            "当前招式有未保存的修改。是否保存？",
+            parent=self.root,
+        )
+        if answer is None:
+            return False
+        if answer:
+            return self.save_current()
+        return True
+
+    def _choose_map(self) -> tuple[q.MapData, str] | None:
+        q.ensure_data_dirs()
+        path = filedialog.askopenfilename(
+            parent=self.root,
+            title="选择招式使用的地图",
+            initialdir=str(q.MAPS_DIR),
+            filetypes=[("地图 JSON", "*.json"), ("所有文件", "*.*")],
+        )
+        if not path:
+            messagebox.showinfo(
+                "未新建招式", "当前没有已打开的招式，必须选择一张地图才能新建。", parent=self.root
+            )
+            return None
+        try:
+            map_data = q.MapData.load(Path(path))
+        except Exception as exc:
+            messagebox.showerror(
+                "无法读取地图", f"{Path(path).name}\n\n{exc}", parent=self.root
+            )
+            return None
+        return map_data, Path(path).name
+
+    def new_technique(self) -> None:
+        if self.technique is not None and self.map_data is not None:
+            map_data = self.map_data
+            map_filename = self.technique.map_filename
+            if not self._confirm_discard():
+                return
+        else:
+            chosen = self._choose_map()
+            if chosen is None:
+                return
+            map_data, map_filename = chosen
+            if not self._confirm_discard():
+                return
+
+        self.reload_library()
+        data = q.TechniqueData(
+            name="",
+            map_filename=map_filename,
+            difficulty=0,
+            description="",
+            bubbles=[],
+        )
+        self._set_current(data, map_data, None)
+        self.status_var.set("已新建招式；保存时再决定文件名")
+        self._update_title()
+        self._update_zoom_label()
+
+    def _open_entry_by_path(self, path: Path) -> None:
+        entry = self.entries_by_path.get(self._path_key(path))
+        if entry is None:
+            return
+        if self.current_path_key is not None and self._path_key(path) == self.current_path_key:
+            return
+
+        map_path = self.map_path_for(entry.data.map_filename)
+        if not map_path.exists():
+            messagebox.showerror(
+                "无法打开招式",
+                f"对应地图不存在：\n{map_path}",
+                parent=self.root,
+            )
+            return
+        try:
+            map_data = q.MapData.load(map_path)
+            technique = q.TechniqueData.from_payload(
+                entry.data.to_payload(), map_data.width, map_data.height
+            )
+        except Exception as exc:
+            messagebox.showerror(
+                "无法打开招式", f"{entry.path.name}\n\n{exc}", parent=self.root
+            )
+            return
+
+        if not self._confirm_discard():
+            return
+        self._restore_current_entry_preview()
+        self._set_current(technique, map_data, entry.path)
+        self.status_var.set(f"已打开：{entry.path.name}")
+
+    def open_technique_file(self) -> None:
+        q.ensure_data_dirs()
+        path_text = filedialog.askopenfilename(
+            parent=self.root,
+            title="打开招式",
+            initialdir=str(q.TECHNIQUES_DIR),
+            filetypes=[("招式 JSON", "*.json"), ("所有文件", "*.*")],
+        )
+        if not path_text:
+            return
+        path = Path(path_text)
+        try:
+            payload = q.read_json_file(path)
+            if not isinstance(payload, dict):
+                raise ValueError("根节点不是对象")
+            map_field = payload.get("map")
+            if not isinstance(map_field, str) or not map_field.strip():
+                raise ValueError("缺少地图文件名")
+            map_path = self.map_path_for(map_field)
+            if not map_path.exists():
+                raise FileNotFoundError(f"对应地图不存在：{map_path}")
+            map_data = q.MapData.load(map_path)
+            technique = q.TechniqueData.from_payload(
+                payload, map_data.width, map_data.height
+            )
+        except Exception as exc:
+            messagebox.showerror("无法打开招式", f"{path.name}\n\n{exc}", parent=self.root)
+            return
+
+        if not self._confirm_discard():
+            return
+        self._restore_current_entry_preview()
+        self._set_current(technique, map_data, path)
+        self.status_var.set(f"已打开：{path.name}")
+
+    # ==================================================================
+    # Saving
+    # ==================================================================
+
+    def _commit_all_edits(self) -> None:
+        if self.technique is None:
+            return
+        name = self.name_var.get()
+        if name != self.technique.name:
+            self.technique.name = name
+            self._mark_dirty()
+        self._commit_difficulty()
+        text = self.desc_text.get("1.0", "end-1c")
+        if text != self.technique.description:
+            self.technique.description = text
+            self._mark_dirty()
+        self._apply_step_properties()
+        self._sync_current_entry_preview()
+
+    def save_current(self) -> bool:
+        if self.technique is None:
+            messagebox.showinfo("无法保存", "当前没有打开招式。", parent=self.root)
+            return False
+        self._commit_all_edits()
+        if self.current_path is None:
+            return self.save_as()
+        return self._write_technique(self.current_path)
+
+    def save_as(self) -> bool:
+        if self.technique is None:
+            messagebox.showinfo("无法保存", "当前没有打开招式。", parent=self.root)
+            return False
+        self._commit_all_edits()
+        q.ensure_data_dirs()
+        suggested = (
+            self.current_path.name
+            if self.current_path is not None
+            else q.sanitize_default_filename(self.technique.name, "technique") + ".json"
+        )
+        path_text = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="招式另存为",
+            initialdir=str(q.TECHNIQUES_DIR),
+            initialfile=suggested,
+            defaultextension=".json",
+            filetypes=[("招式 JSON", "*.json"), ("所有文件", "*.*")],
+        )
+        if not path_text:
+            return False
+        return self._write_technique(q.with_json_suffix(Path(path_text)))
+
+    def _write_technique(self, path: Path) -> bool:
+        if self.technique is None:
+            return False
+        self.technique.map_filename = Path(self.technique.map_filename).name
+        try:
+            self.technique.save(path)
+        except Exception as exc:
+            messagebox.showerror("保存失败", f"{path}\n\n{exc}", parent=self.root)
+            return False
+        self.current_path = Path(path)
+        self.current_path_key = self._path_key(path)
+        self.dirty = False
+        self.reload_library(select_path=path)
+        self._update_title()
+        self.status_var.set(f"已保存：{path.name}")
+        return True
+
+    # ==================================================================
+    # Right-side technique properties
+    # ==================================================================
+
+    def _on_name_changed(self, *_args: object) -> None:
+        if self._syncing or self.technique is None:
+            return
+        value = self.name_var.get()
+        if value != self.technique.name:
+            self.technique.name = value
+            self._mark_dirty()
+            self._sync_current_entry_preview()
+            self._schedule_library_refresh()
+            self._update_title()
+
+    def _commit_difficulty(self) -> None:
+        if self._syncing or self.technique is None:
+            return
+        try:
+            value = int(self.difficulty_var.get().strip())
+            if not 0 <= value <= 10:
+                raise ValueError
+        except (TypeError, ValueError):
+            self._syncing = True
+            try:
+                self.difficulty_var.set(str(self.technique.difficulty))
+            finally:
+                self._syncing = False
+            self.status_var.set("难度必须是 0~10 的整数")
+            return
+        if value != self.technique.difficulty:
+            self.technique.difficulty = value
+            self._mark_dirty()
+            self._sync_current_entry_preview()
+            self._schedule_library_refresh()
+        self.difficulty_var.set(str(value))
+
+    def _on_description_modified(self, _event: tk.Event) -> None:
+        if not self.desc_text.edit_modified():
+            return
+        self.desc_text.edit_modified(False)
+        if self._syncing or self.technique is None:
+            return
+        value = self.desc_text.get("1.0", "end-1c")
+        if value != self.technique.description:
+            self.technique.description = value
+            self._mark_dirty()
+
+    def _sync_right_panel(self) -> None:
+        self._syncing = True
+        try:
+            if self.technique is None or self.map_data is None:
+                self.name_var.set("")
+                self.map_name_var.set("—")
+                self.map_file_var.set("")
+                self.difficulty_var.set("0")
+                self.max_var.set("—")
+                self.segments_var.set("—")
+                self.steps_var.set("—")
+                self.bubble_count_var.set("—")
+                self.selected_id = None
+                self.selected_title_var.set("未选中步骤")
+                self.id_var.set("")
+                self.after_var.set("")
+                self.desc_text.delete("1.0", tk.END)
+                self.desc_text.edit_modified(False)
+                self._set_right_controls_enabled(False)
+            else:
+                self.name_var.set(self.technique.name)
+                self.map_name_var.set(self.map_data.name)
+                self.map_file_var.set(f"文件：{self.technique.map_filename}")
+                self.difficulty_var.set(str(self.technique.difficulty))
+                self.desc_text.delete("1.0", tk.END)
+                if self.technique.description:
+                    self.desc_text.insert("1.0", self.technique.description)
+                self.desc_text.edit_modified(False)
+                self._set_right_controls_enabled(True)
+                self._show_stats(self.current_stats)
+                self._select_bubble(self.selected_id, redraw=False)
+        finally:
+            self._syncing = False
+        self._sync_selected_controls()
+
+    def _show_stats(self, stats: q.TechniqueStats | None) -> None:
+        if stats is None:
+            self.max_var.set("—")
+            self.segments_var.set("—")
+            self.steps_var.set("—")
+            self.bubble_count_var.set("—")
+            return
+        self.max_var.set(
+            "数据非法" if stats.max_multiplier is None else str(stats.max_multiplier)
+        )
+        self.segments_var.set(
+            "数据非法" if stats.segments is None else str(stats.segments)
+        )
+        self.steps_var.set(str(stats.steps))
+        self.bubble_count_var.set(str(stats.bubble_count))
+
+    # ==================================================================
+    # Bubble selection and editing
+    # ==================================================================
+
+    def _sync_selected_controls(self) -> None:
+        bubble = (
+            self.technique.bubble_by_id(self.selected_id)
+            if self.technique is not None and self.selected_id is not None
+            else None
+        )
+        if bubble is None:
+            self.selected_id = None
+            self.selected_title_var.set("未选中步骤")
+            self.id_var.set("")
+            self.after_var.set("")
+            self.id_spin.configure(state=tk.DISABLED)
+            self.after_spin.configure(state=tk.DISABLED)
+            return
+        self.selected_title_var.set(f"步骤 #{bubble.id}")
+        self.id_var.set(str(bubble.id))
+        self.after_var.set(str(bubble.after))
+        self.id_spin.configure(state=tk.NORMAL)
+        self.after_spin.configure(state=tk.NORMAL)
+
+    def _select_bubble(self, bubble_id: int | None, *, redraw: bool = True) -> None:
+        if self.technique is None:
+            return
+        old = self.selected_id
+        found = self.technique.bubble_by_id(bubble_id) if bubble_id is not None else None
+        self.selected_id = found.id if found is not None else None
+        cells: set[tuple[int, int]] = set()
+        if redraw and old is not None:
+            old_bubble = self.technique.bubble_by_id(old)
+            if old_bubble is not None:
+                cells.add((old_bubble.x, old_bubble.y))
+        if redraw and found is not None:
+            cells.add((found.x, found.y))
+        if redraw and cells:
+            self.view.refresh_bubble_cells(cells)
+        self._sync_selected_controls()
+
+    def _apply_step_properties(self) -> None:
+        if self._syncing or self.technique is None or self.selected_id is None:
+            return
+        bubble = self.technique.bubble_by_id(self.selected_id)
+        if bubble is None:
+            self._sync_selected_controls()
+            return
+        try:
+            new_id = int(self.id_var.get().strip())
+            new_after = int(self.after_var.get().strip())
+            if new_id < 1 or new_after < 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            self.status_var.set("步骤 id 必须 >=1，after 必须 >=0 的整数")
+            self._sync_selected_controls()
+            return
+
+        old_id = bubble.id
+        changed = False
+        affected: set[tuple[int, int]] = set()
+        if new_id != old_id:
+            affected.add((bubble.x, bubble.y))
+            conflict = self.technique.bubble_by_id(new_id)
+            if conflict is not None:
+                conflict.id = old_id
+                affected.add((conflict.x, conflict.y))
+            bubble.id = new_id
+            self.selected_id = new_id
+            changed = True
+        if new_after != bubble.after:
+            bubble.after = new_after
+            affected.add((bubble.x, bubble.y))
+            changed = True
+
+        if not changed:
+            self._sync_selected_controls()
+            return
+
+        self._mark_dirty()
+        self._after_bubble_change(affected, thumbnail=True)
+        self._sync_selected_controls()
+
+    def _select_new_bubble(self, bubble: q.Bubble) -> set[tuple[int, int]]:
+        """Select a newly added step and include the old one in the repaint."""
+        assert self.technique is not None
+        affected = {(bubble.x, bubble.y)}
+        if self.selected_id is not None:
+            previous = self.technique.bubble_by_id(self.selected_id)
+            if previous is not None:
+                affected.add((previous.x, previous.y))
+        self.selected_id = bubble.id
+        return affected
+
+    def _add_bubble(self, x: int, y: int, after: int) -> bool:
+        assert self.technique is not None
+        new_id = self.technique.max_id() + 1
+        bubble = q.Bubble(new_id, x, y, after)
+        try:
+            self.technique.add_bubble(bubble)
+        except ValueError as exc:
+            self.status_var.set(str(exc))
+            return False
+        affected = self._select_new_bubble(bubble)
+        self._mark_dirty()
+        self._after_bubble_change(affected, thumbnail=True)
+        self._sync_selected_controls()
+        return True
+
+    def _on_canvas_left(self, event: tk.Event) -> str:
+        if self.technique is None or self.map_data is None:
+            return "break"
+        self._apply_step_properties()
+        cell = self.view.cell_at_event(event)
+        if cell is None:
+            if self.selected_id is not None:
+                self._select_bubble(None)
+                self.status_var.set("已取消选中步骤")
+            return "break"
+        x, y = cell
+        attributes = self.map_data.cell_at(x, y)
+        if attributes.obstacle:
+            return "break"
+
+        existing = self.technique.highest_bubble_at(x, y)
+        ctrl = bool(event.state & 0x0004)
+        if existing is not None:
+            if ctrl:
+                new_id = self.technique.max_id() + 1
+                bubble = q.Bubble(new_id, x, y, existing.after + 1)
+                try:
+                    self.technique.add_bubble(bubble)
+                except ValueError as exc:
+                    self.status_var.set(str(exc))
+                    return "break"
+                affected = self._select_new_bubble(bubble)
+                self._mark_dirty()
+                self._after_bubble_change(affected, thumbnail=True)
+                self._sync_selected_controls()
+                self.status_var.set(f"已在 ({x}, {y}) 重叠创建步骤 {new_id}")
+            else:
+                self._select_bubble(existing.id)
+                self.status_var.set(f"已选中 ({x}, {y}) 的步骤 {existing.id}")
+            return "break"
+
+        max_bubble = (
+            self.technique.bubble_by_id(self.technique.max_id())
+            if self.technique.bubbles
+            else None
+        )
+        after = max_bubble.after if max_bubble is not None else 0
+        if self._add_bubble(x, y, after):
+            self.status_var.set(f"已在 ({x}, {y}) 放置新步骤")
+        return "break"
+
+    def _on_canvas_right(self, event: tk.Event) -> str:
+        if self.technique is None or self.map_data is None:
+            return "break"
+        self._apply_step_properties()
+        cell = self.view.cell_at_event(event)
+        if cell is None:
+            if self.selected_id is not None:
+                self._select_bubble(None)
+                self.status_var.set("已取消选中步骤")
+            return "break"
+        x, y = cell
+        target = self.technique.highest_bubble_at(x, y)
+        if target is None:
+            return "break"
+        removed = self.technique.remove_bubble(target.id)
+        if removed is None:
+            return "break"
+        if self.selected_id == removed.id:
+            self.selected_id = None
+        self._mark_dirty()
+        self._after_bubble_change({(x, y)}, thumbnail=True)
+        self._sync_selected_controls()
+        self.status_var.set(f"已删除步骤 {removed.id}（不重排其它 id）")
+        return "break"
+
+    def _after_bubble_change(
+        self, affected_cells: set[tuple[int, int]], *, thumbnail: bool
+    ) -> None:
+        if self.technique is None or self.map_data is None:
+            return
+        self.current_stats = q.compute_technique_stats(self.map_data, self.technique)
+        self._show_stats(self.current_stats)
+        self._sync_current_entry_preview(regenerate_thumbnail=thumbnail)
+        self._schedule_library_refresh()
+        self._update_title()
+        self.view.refresh_bubble_cells(affected_cells)
+
+    def _sync_current_entry_preview(self, regenerate_thumbnail: bool = False) -> None:
+        if self.technique is None or self.map_data is None:
+            return
+        entry = self._current_entry()
+        if entry is None:
+            return
+        entry.name = self.technique.name
+        entry.difficulty = self.technique.difficulty
+        if self.current_stats is not None:
+            entry.max_multiplier = self.current_stats.max_multiplier
+            entry.segments = self.current_stats.segments
+            entry.steps = self.current_stats.steps
+            entry.bubble_count = self.current_stats.bubble_count
+        if regenerate_thumbnail:
+            entry.thumbnail = q.build_thumbnail(
+                self.map_data, self.technique.bubbles, self.root
+            )
+
+    # ==================================================================
+    # Pointer, shortcuts, closing, deletion
+    # ==================================================================
+
+    def _on_canvas_motion(self, event: tk.Event) -> None:
+        cell = self.view.cell_at_event(event)
+        if cell is None:
+            self.cursor_var.set("坐标：—")
+            return
+        text = f"坐标：({cell[0]}, {cell[1]})"
+        if self.technique is not None:
+            count = len(self.technique.bubbles_at(cell[0], cell[1]))
+            if count:
+                text += f"　步骤数：{count}"
+        self.cursor_var.set(text)
+
+    def _on_canvas_leave(self, _event: tk.Event) -> None:
+        self.cursor_var.set("坐标：—")
+
+    def _shortcut_new(self, _event: tk.Event) -> str:
+        self.new_technique()
+        return "break"
+
+    def _shortcut_open(self, _event: tk.Event) -> str:
+        self.open_technique_file()
+        return "break"
+
+    def _shortcut_save(self, _event: tk.Event) -> str:
+        self.save_current()
+        return "break"
+
+    def _delete_entry(self, path: Path) -> None:
+        entry = self.entries_by_path.get(self._path_key(path))
+        if entry is None:
+            return
+        name = entry.name.strip() or "未命名"
+        extra = ""
+        if self.current_path_key == self._path_key(path):
+            extra = "\n当前正在编辑这个招式，删除后编辑器将关闭它。"
+        if not messagebox.askyesno(
+            "删除招式",
+            f"确定删除招式“{name}”吗？\n{entry.path.name}{extra}\n\n此操作不可撤销。",
+            parent=self.root,
+        ):
+            return
+        try:
+            if entry.path.exists():
+                entry.path.unlink()
+        except Exception as exc:
+            messagebox.showerror("删除失败", str(exc), parent=self.root)
+            return
+        self.entries = [item for item in self.entries if self._path_key(item.path) != self._path_key(path)]
+        self.entries_by_path.pop(self._path_key(path), None)
+        if self.current_path_key == self._path_key(path):
+            self.show_empty("招式已删除。请从左侧打开其它招式，或点击“新建”。")
+        else:
+            self._refresh_library_view()
+        self.status_var.set(f"已删除：{entry.path.name}")
+
+    def on_close(self) -> None:
+        if self._confirm_discard():
+            self.view.cancel_pending()
+            for job in (self._filter_job, self._card_job, self._sash_job):
+                if job is not None:
+                    try:
+                        self.root.after_cancel(job)
+                    except tk.TclError:
+                        pass
+            self._filter_job = None
+            self._card_job = None
+            self._sash_job = None
+            self.root.destroy()
+
+
+def main() -> None:
+    q.enable_windows_dpi_awareness()
+    q.ensure_data_dirs()
+    root = tk.Tk()
+    q.configure_tk_styles(root)
+    screen_w = root.winfo_screenwidth()
+    screen_h = root.winfo_screenheight()
+    window_w = max(1120, min(1440, screen_w - 80))
+    window_h = max(680, min(860, screen_h - 100))
+    root.geometry(f"{window_w}x{window_h}")
+    root.minsize(1120, 680)
+    TechniqueEditorApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
