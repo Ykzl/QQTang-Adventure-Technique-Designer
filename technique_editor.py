@@ -291,9 +291,9 @@ class TechniqueEditorApp:
         self.load_warnings: list[str] = []
 
         self._syncing = False
-        self._filter_job: str | None = None
-        self._card_job: str | None = None
+        self._search_query = ""
         self._thumb_refs: list[tk.PhotoImage] = []
+        self._cards: list[tuple[str, tk.Frame, list[tk.Widget]]] = []
 
         self.name_var = tk.StringVar(root)
         self.map_name_var = tk.StringVar(root, value="—")
@@ -317,7 +317,6 @@ class TechniqueEditorApp:
         self._bind_events()
 
         self.name_var.trace_add("write", self._on_name_changed)
-        self.search_var.trace_add("write", self._on_search_changed)
         self.desc_text.bind("<<Modified>>", self._on_description_modified)
 
         self.reload_library()
@@ -402,6 +401,8 @@ class TechniqueEditorApp:
         search_row.columnconfigure(0, weight=1)
         self.search_entry = ttk.Entry(search_row, textvariable=self.search_var)
         self.search_entry.grid(row=0, column=0, sticky="ew")
+        self.search_entry.bind("<Return>", self._apply_search)
+        self.search_entry.bind("<KP_Enter>", self._apply_search)
         ttk.Button(search_row, text="清除", width=5, command=self._clear_filter).grid(
             row=0, column=1, padx=(5, 0)
         )
@@ -734,7 +735,7 @@ class TechniqueEditorApp:
         return q.MAPS_DIR / Path(map_filename).name
 
     def reload_library(self, select_path: Path | None = None) -> None:
-        """Re-read techniques/ from disk.  Called at startup/new/save only."""
+        """Re-read techniques/ from disk.  Called at startup and after a save."""
         q.ensure_data_dirs()
         entries: list[TechniqueEntry] = []
         warnings: list[str] = []
@@ -846,23 +847,11 @@ class TechniqueEditorApp:
         entry.bubble_count = saved.bubble_count
         entry.thumbnail = saved.thumbnail
 
-    def _schedule_library_refresh(self) -> None:
-        if self._card_job is not None:
-            try:
-                self.root.after_cancel(self._card_job)
-            except tk.TclError:
-                pass
-        self._card_job = self.root.after(100, self._run_card_refresh)
-
-    def _run_card_refresh(self) -> None:
-        self._card_job = None
-        self._refresh_library_view()
-
     def _refresh_library_view(self) -> None:
         if not hasattr(self, "list_inner"):
             return
         self.entries.sort(key=self._entry_sort_key)
-        tokens = q.parse_search_tokens(self.search_var.get())
+        tokens = q.parse_search_tokens(self._search_query)
         visible = [
             entry
             for entry in self.entries
@@ -887,6 +876,7 @@ class TechniqueEditorApp:
         for child in self.list_inner.winfo_children():
             child.destroy()
         self._thumb_refs.clear()
+        self._cards.clear()
 
         if not visible:
             message = (
@@ -916,11 +906,24 @@ class TechniqueEditorApp:
             except tk.TclError:
                 pass
 
+    def _update_card_highlights(self) -> None:
+        for key, card, widgets in self._cards:
+            is_current = (
+                self.current_path_key is not None and key == self.current_path_key
+            )
+            background = "#DBEAFE" if is_current else "#FFFFFF"
+            border = "#2563EB" if is_current else "#CBD5E1"
+            card.configure(
+                background=background,
+                highlightbackground=border,
+                highlightcolor=border,
+            )
+            for widget in widgets:
+                widget.configure(background=background)
+
     def _create_card(self, entry: TechniqueEntry) -> None:
-        is_current = (
-            self.current_path_key is not None
-            and self._path_key(entry.path) == self.current_path_key
-        )
+        key = self._path_key(entry.path)
+        is_current = self.current_path_key is not None and key == self.current_path_key
         bg = "#DBEAFE" if is_current else "#FFFFFF"
         border = "#2563EB" if is_current else "#CBD5E1"
         card = tk.Frame(
@@ -1011,6 +1014,19 @@ class TechniqueEditorApp:
                 pass
             widget.bind("<Button-1>", handler)
         self._bind_wheel_recursive(card)
+        bg_widgets: list[tk.Widget] = [
+            card,
+            body,
+            info,
+            delete_label,
+            name_label,
+            row1,
+            row2,
+            row3,
+        ]
+        if entry.thumbnail is not None:
+            bg_widgets.append(thumb)
+        self._cards.append((key, card, bg_widgets))
 
     def _bind_wheel_recursive(self, widget: tk.Misc) -> None:
         widget.bind("<MouseWheel>", self._on_list_mousewheel, add="+")
@@ -1035,20 +1051,14 @@ class TechniqueEditorApp:
         self.list_canvas.yview_scroll(-1 if event.num == 4 else 1, "units")
         return "break"
 
-    def _on_search_changed(self, *_args: object) -> None:
-        if self._filter_job is not None:
-            try:
-                self.root.after_cancel(self._filter_job)
-            except tk.TclError:
-                pass
-        self._filter_job = self.root.after(80, self._run_filter_refresh)
-
-    def _run_filter_refresh(self) -> None:
-        self._filter_job = None
+    def _apply_search(self, _event: tk.Event | None = None) -> str:
+        self._search_query = self.search_var.get()
         self._refresh_library_view()
+        return "break"
 
     def _clear_filter(self) -> None:
         self.search_var.set("")
+        self.search_entry.focus_set()
 
     # ==================================================================
     # Current technique lifecycle
@@ -1076,6 +1086,8 @@ class TechniqueEditorApp:
         technique: q.TechniqueData,
         map_data: q.MapData,
         path: Path | None,
+        *,
+        refresh_list: bool = True,
     ) -> None:
         self.technique = technique
         self.map_data = map_data
@@ -1090,7 +1102,10 @@ class TechniqueEditorApp:
         self.view.set_content(map_data, technique)
         self._sync_right_panel()
         self._update_title()
-        self._refresh_library_view()
+        if refresh_list:
+            self._refresh_library_view()
+        else:
+            self._update_card_highlights()
         self._update_zoom_label()
 
     def _confirm_discard(self) -> bool:
@@ -1145,7 +1160,7 @@ class TechniqueEditorApp:
             if not self._confirm_discard():
                 return
 
-        self.reload_library()
+        self._restore_current_entry_preview()
         data = q.TechniqueData(
             name="",
             map_filename=map_filename,
@@ -1153,7 +1168,7 @@ class TechniqueEditorApp:
             description="",
             bubbles=[],
         )
-        self._set_current(data, map_data, None)
+        self._set_current(data, map_data, None, refresh_list=False)
         self.status_var.set("已新建招式；保存时再决定文件名")
         self._update_title()
         self._update_zoom_label()
@@ -1305,7 +1320,6 @@ class TechniqueEditorApp:
             self.technique.name = value
             self._mark_dirty()
             self._sync_current_entry_preview()
-            self._schedule_library_refresh()
             self._update_title()
 
     def _commit_difficulty(self) -> None:
@@ -1327,7 +1341,6 @@ class TechniqueEditorApp:
             self.technique.difficulty = value
             self._mark_dirty()
             self._sync_current_entry_preview()
-            self._schedule_library_refresh()
         self.difficulty_var.set(str(value))
 
     def _on_description_modified(self, _event: tk.Event) -> None:
@@ -1587,7 +1600,6 @@ class TechniqueEditorApp:
         self.current_stats = q.compute_technique_stats(self.map_data, self.technique)
         self._show_stats(self.current_stats)
         self._sync_current_entry_preview(regenerate_thumbnail=thumbnail)
-        self._schedule_library_refresh()
         self._update_title()
         self.view.refresh_bubble_cells(affected_cells)
 
@@ -1670,14 +1682,11 @@ class TechniqueEditorApp:
 
     def _destroy_window(self) -> None:
         self.view.cancel_pending()
-        for job in (self._filter_job, self._card_job, self._sash_job):
-            if job is not None:
-                try:
-                    self.root.after_cancel(job)
-                except tk.TclError:
-                    pass
-        self._filter_job = None
-        self._card_job = None
+        if self._sash_job is not None:
+            try:
+                self.root.after_cancel(self._sash_job)
+            except tk.TclError:
+                pass
         self._sash_job = None
         self.root.destroy()
 
