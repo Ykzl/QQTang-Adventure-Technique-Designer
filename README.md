@@ -143,10 +143,21 @@ bubbles>=5
   "width": 20,
   "height": 15,
   "cells": [
-    {"x": 1, "y": 2, "color": "FF8800", "obstacle": true}
+    {
+      "color": "FF8800",
+      "obstacle": true,
+      "positions": [
+        {"x": 1, "y": 2},
+        {"x": 1, "y": 3}
+      ]
+    }
   ]
 }
 ```
+
+`cells` 按属性分组：每组只写一次 `color` / `obstacle`，再列出该属性组合的
+所有位置。白色、无障碍物的默认格子不写出。读取时仍兼容旧的逐格格式
+（每个位置一个带 `x` / `y` / `color` / `obstacle` 的对象）。
 
 招式：
 

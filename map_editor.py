@@ -533,10 +533,18 @@ class MapEditorApp:
         self.save_current()
         return "break"
 
+    def _destroy_window(self) -> None:
+        self.view.cancel_pending()
+        self.root.destroy()
+
+    def force_quit_for_test(self) -> None:
+        """Test-only: discard unsaved changes and close without prompting."""
+        self.dirty = False
+        self._destroy_window()
+
     def on_close(self) -> None:
         if self._confirm_discard():
-            self.view.cancel_pending()
-            self.root.destroy()
+            self._destroy_window()
 
 
 def main() -> None:

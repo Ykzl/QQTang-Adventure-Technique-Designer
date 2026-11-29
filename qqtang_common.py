@@ -327,11 +327,28 @@ class MapData:
         return MapData(self.name, self.width, self.height, dict(self.cells))
 
     def to_payload(self) -> dict[str, Any]:
-        cells = [
-            cell.to_dict(x, y)
-            for (x, y), cell in sorted(self.cells.items(), key=lambda item: (item[0][1], item[0][0]))
-            if cell != DEFAULT_CELL
-        ]
+        grouped: dict[tuple[str, bool], list[tuple[int, int]]] = {}
+        for (x, y), cell in self.cells.items():
+            if cell == DEFAULT_CELL:
+                continue
+            grouped.setdefault((cell.color, cell.obstacle), []).append((x, y))
+
+        cells = []
+        for (color, obstacle), positions in sorted(
+            grouped.items(), key=lambda item: (item[0][0], item[0][1])
+        ):
+            cells.append(
+                {
+                    "color": color,
+                    "obstacle": obstacle,
+                    "positions": [
+                        {"x": px, "y": py}
+                        for px, py in sorted(
+                            positions, key=lambda pos: (pos[1], pos[0])
+                        )
+                    ],
+                }
+            )
         return {
             "name": self.name,
             "width": self.width,
@@ -353,20 +370,55 @@ class MapData:
             raise ValueError("地图 cells 必须是数组")
 
         cells: dict[tuple[int, int], Cell] = {}
+        seen_positions: set[tuple[int, int]] = set()
+
+        def store_position(x: int, y: int, cell: Cell, label: str) -> None:
+            if x >= width or y >= height:
+                raise ValueError(f"{label} ({x}, {y}) 超出地图范围")
+            key = (x, y)
+            if key in seen_positions:
+                raise ValueError(f"单元格 ({x}, {y}) 在 cells 中重复出现")
+            seen_positions.add(key)
+            if cell != DEFAULT_CELL:
+                cells[key] = cell
+
         for index, raw in enumerate(raw_cells):
             if not isinstance(raw, dict):
-                raise ValueError(f"第 {index + 1} 个单元格必须是对象")
+                raise ValueError(
+                    f"第 {index + 1} 个单元格或格子分组必须是对象"
+                )
+            if "positions" in raw:
+                color = normalize_color(raw.get("color", DEFAULT_COLOR))
+                obstacle = raw.get("obstacle", False)
+                if not isinstance(obstacle, bool):
+                    raise ValueError(
+                        f"第 {index + 1} 个格子分组的 obstacle 必须是布尔值"
+                    )
+                raw_positions = raw.get("positions")
+                if not isinstance(raw_positions, list):
+                    raise ValueError(
+                        f"第 {index + 1} 个格子分组的 positions 必须是数组"
+                    )
+                cell = Cell(color, obstacle)
+                for position_index, position in enumerate(raw_positions):
+                    if not isinstance(position, dict):
+                        raise ValueError(
+                            f"第 {index + 1} 个格子分组的第 "
+                            f"{position_index + 1} 个位置必须是对象"
+                        )
+                    x = _require_int(position.get("x"), "单元格 x", 0)
+                    y = _require_int(position.get("y"), "单元格 y", 0)
+                    store_position(x, y, cell, "单元格")
+                continue
+
+            # Legacy format: one object per cell with x/y/color/obstacle.
             x = _require_int(raw.get("x"), "单元格 x", 0)
             y = _require_int(raw.get("y"), "单元格 y", 0)
-            if x >= width or y >= height:
-                raise ValueError(f"单元格 ({x}, {y}) 超出地图范围")
             color = normalize_color(raw.get("color", DEFAULT_COLOR))
             obstacle = raw.get("obstacle", False)
             if not isinstance(obstacle, bool):
                 raise ValueError(f"单元格 ({x}, {y}) 的 obstacle 必须是布尔值")
-            cell = Cell(color, obstacle)
-            if cell != DEFAULT_CELL:
-                cells[(x, y)] = cell
+            store_position(x, y, Cell(color, obstacle), "单元格")
         return cls(name, width, height, cells)
 
     @classmethod

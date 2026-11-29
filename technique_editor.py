@@ -1449,19 +1449,27 @@ class TechniqueEditorApp:
             self._refresh_library_view()
         self.status_var.set(f"已删除：{entry.path.name}")
 
+    def _destroy_window(self) -> None:
+        self.view.cancel_pending()
+        for job in (self._filter_job, self._card_job, self._sash_job):
+            if job is not None:
+                try:
+                    self.root.after_cancel(job)
+                except tk.TclError:
+                    pass
+        self._filter_job = None
+        self._card_job = None
+        self._sash_job = None
+        self.root.destroy()
+
+    def force_quit_for_test(self) -> None:
+        """Test-only: discard unsaved changes and close without prompting."""
+        self.dirty = False
+        self._destroy_window()
+
     def on_close(self) -> None:
         if self._confirm_discard():
-            self.view.cancel_pending()
-            for job in (self._filter_job, self._card_job, self._sash_job):
-                if job is not None:
-                    try:
-                        self.root.after_cancel(job)
-                    except tk.TclError:
-                        pass
-            self._filter_job = None
-            self._card_job = None
-            self._sash_job = None
-            self.root.destroy()
+            self._destroy_window()
 
 
 def main() -> None:
