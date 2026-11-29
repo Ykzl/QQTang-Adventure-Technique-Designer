@@ -48,6 +48,8 @@ class TechniqueCanvas(q.ChunkCanvas):
         self.app = app
         self.map_data: q.MapData | None = None
         self.technique: q.TechniqueData | None = None
+        self.mirror_x = False
+        self.mirror_y = False
         super().__init__(master, background="#374151", on_view_change=app.on_view_change)
 
     # -- content ---------------------------------------------------------
@@ -64,10 +66,46 @@ class TechniqueCanvas(q.ChunkCanvas):
         else:
             self.set_map(map_data.width, map_data.height)
 
+    def reset_mirror(self) -> None:
+        """Reset view-only mirroring before a different technique is shown."""
+        self.mirror_x = False
+        self.mirror_y = False
+
+    def set_mirror(self, mirror_x: bool, mirror_y: bool) -> None:
+        """Flip view coordinates without changing any technique data."""
+        mirror_x = bool(mirror_x)
+        mirror_y = bool(mirror_y)
+        if mirror_x == self.mirror_x and mirror_y == self.mirror_y:
+            return
+        self.mirror_x = mirror_x
+        self.mirror_y = mirror_y
+        self.redraw_all()
+        self.redraw_all_bubbles()
+        self.flush()
+
+    def _flip_cell(self, x: int, y: int) -> tuple[int, int]:
+        if self.mirror_x:
+            x = self.map_width - 1 - x
+        if self.mirror_y:
+            y = self.map_height - 1 - y
+        return x, y
+
+    def _display_color_at(self, x: int, y: int) -> str:
+        if self.map_data is None:
+            return q.DEFAULT_COLOR
+        data_x, data_y = self._flip_cell(x, y)
+        return self.map_data.color_at(data_x, data_y)
+
+    def cell_at_event(self, event: tk.Event) -> tuple[int, int] | None:
+        cell = super().cell_at_event(event)
+        if cell is None:
+            return None
+        return self._flip_cell(*cell)
+
     def draw_chunk(self, chunk_x: int, chunk_y: int, tag: str) -> None:
         if self.map_data is None:
             return
-        self.draw_chunk_background(chunk_x, chunk_y, tag, self.map_data.color_at)
+        self.draw_chunk_background(chunk_x, chunk_y, tag, self._display_color_at)
 
     def on_map_changed(self) -> None:
         self.redraw_all_bubbles()
@@ -111,23 +149,35 @@ class TechniqueCanvas(q.ChunkCanvas):
         selected_id = self.app.selected_id
         normal_width = 2 if size >= 12 else 1
 
+        display_x, display_y = self._flip_cell(x, y)
+        cell_left = self.margin + display_x * size
+        cell_top = self.margin + display_y * size
+
         count = len(bubbles)
         diameter = max(1.0, size * (1.0 - 0.10 * count))
         radius = diameter / 2.0
-        base_x = self.margin + (x + 0.5) * size
-        base_y = self.margin + (y + 0.5) * size
+        base_x = size / 2.0
+        base_y = size / 2.0
         layer_step = 0.0
         if count > 1:
             # Lowest layer: left/top aligned.  Highest layer: right/bottom
             # aligned.  Any middle layers divide that span evenly.
             layer_step = max(0.0, size - diameter) / (count - 1)
-            base_x = self.margin + x * size + radius
-            base_y = self.margin + y * size + radius
+            base_x = radius
+            base_y = radius
 
         for index, bubble in enumerate(bubbles):
             offset = index * layer_step
-            center_x = base_x + offset
-            center_y = base_y + offset
+            local_x = base_x + offset
+            local_y = base_y + offset
+            # Mirror the layout inside the cell as well, so overlapping
+            # steps keep the same visual relationship after a view flip.
+            if self.mirror_x:
+                local_x = size - local_x
+            if self.mirror_y:
+                local_y = size - local_y
+            center_x = cell_left + local_x
+            center_y = cell_top + local_y
             color = q.bubble_color(bubble.after)
             selected = bubble.id == selected_id
             outline_width = normal_width + (2 if selected else 0)
@@ -199,6 +249,8 @@ class TechniqueEditorApp:
         self.status_var = tk.StringVar(root, value="就绪")
         self.cursor_var = tk.StringVar(root, value="坐标：—")
         self.zoom_var = tk.StringVar(root, value="缩放：28 像素/格")
+        self.mirror_x_var = tk.BooleanVar(root, value=False)
+        self.mirror_y_var = tk.BooleanVar(root, value=False)
 
         self._build_ui()
         self._bind_events()
@@ -456,6 +508,26 @@ class TechniqueEditorApp:
             justify=tk.LEFT,
         ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(7, 0))
 
+        mirror_row = ttk.Frame(self.right_panel)
+        mirror_row.grid(row=3, column=0, sticky="ew", pady=(5, 0))
+        ttk.Label(mirror_row, text="视图：", style="Hint.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 4)
+        )
+        self.mirror_x_check = ttk.Checkbutton(
+            mirror_row,
+            text="左右镜像",
+            variable=self.mirror_x_var,
+            command=self._apply_mirror,
+        )
+        self.mirror_x_check.grid(row=0, column=1, sticky="w")
+        self.mirror_y_check = ttk.Checkbutton(
+            mirror_row,
+            text="上下镜像",
+            variable=self.mirror_y_var,
+            command=self._apply_mirror,
+        )
+        self.mirror_y_check.grid(row=0, column=2, sticky="w", padx=(10, 0))
+
         self._set_right_controls_enabled(False)
 
     # ==================================================================
@@ -492,6 +564,14 @@ class TechniqueEditorApp:
         if hasattr(self, "zoom_var"):
             self.zoom_var.set(f"缩放：{self.view.cell_size} 像素/格")
 
+    def _apply_mirror(self) -> None:
+        self.view.set_mirror(self.mirror_x_var.get(), self.mirror_y_var.get())
+
+    def _reset_mirror_state(self) -> None:
+        self.mirror_x_var.set(False)
+        self.mirror_y_var.set(False)
+        self.view.reset_mirror()
+
     def _update_title(self) -> None:
         if self.technique is None:
             self.root.title("招式编辑器")
@@ -511,6 +591,8 @@ class TechniqueEditorApp:
         self.name_entry.configure(state=state)
         self.difficulty_spin.configure(state=state)
         self.desc_text.configure(state=state)
+        self.mirror_x_check.configure(state=state)
+        self.mirror_y_check.configure(state=state)
 
     # ==================================================================
     # Left library
@@ -852,6 +934,7 @@ class TechniqueEditorApp:
         self.current_stats = None
         self.selected_id = None
         self.dirty = False
+        self._reset_mirror_state()
         self.view.set_content(None, None)
         self.center_hint.configure(text=message)
         self.center_hint.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
@@ -875,6 +958,7 @@ class TechniqueEditorApp:
         self.current_stats = q.compute_technique_stats(map_data, technique)
 
         self.center_hint.place_forget()
+        self._reset_mirror_state()
         self.view.set_content(map_data, technique)
         self._sync_right_panel()
         self._update_title()
