@@ -111,11 +111,21 @@ class TechniqueCanvas(q.ChunkCanvas):
         selected_id = self.app.selected_id
         normal_width = 2 if size >= 12 else 1
 
+        count = len(bubbles)
+        diameter = max(1.0, size * (1.0 - 0.05 * count))
+        radius = diameter / 2.0
+        base_x = self.margin + (x + 0.5) * size
+        base_y = self.margin + (y + 0.5) * size
+        if count > 1:
+            # The lowest layer touches the cell's left/top edges; the
+            # remaining layers keep the old 0.08-cell overlap offset.
+            base_x = self.margin + x * size + radius
+            base_y = self.margin + y * size + radius
+
         for index, bubble in enumerate(bubbles):
             offset = index * 0.08 * size
-            center_x = self.margin + (x + 0.5) * size + offset
-            center_y = self.margin + (y + 0.5) * size + offset
-            radius = size / 2.0
+            center_x = base_x + offset
+            center_y = base_y + offset
             color = q.bubble_color(bubble.after)
             selected = bubble.id == selected_id
             outline_width = normal_width + (2 if selected else 0)
@@ -130,9 +140,11 @@ class TechniqueCanvas(q.ChunkCanvas):
             )
 
             text = str(bubble.id)
-            font_size = max(6, int(size * 0.38))
-            if len(text) > 2:
-                font_size = max(6, int(size * 0.78 / len(text)))
+            font_size = max(6, int(diameter * 0.40))
+            if len(text) > 1:
+                font_size = max(
+                    6, min(font_size, int(diameter * 0.90 / len(text)))
+                )
             self.canvas.create_text(
                 center_x,
                 center_y,
