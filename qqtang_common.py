@@ -482,6 +482,14 @@ class TechniqueData:
     def max_id(self) -> int:
         return max((bubble.id for bubble in self.bubbles), default=0)
 
+    def next_free_id(self) -> int:
+        """Return the first unused positive step id, starting from 1."""
+        used = {bubble.id for bubble in self.bubbles}
+        next_id = 1
+        while next_id in used:
+            next_id += 1
+        return next_id
+
     def bubble_by_id(self, bubble_id: int) -> Optional[Bubble]:
         for bubble in self.bubbles:
             if bubble.id == bubble_id:

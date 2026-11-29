@@ -352,7 +352,7 @@ class TechniqueEditorApp:
         ttk.Separator(toolbar, orient=tk.VERTICAL).grid(row=0, column=4, sticky="ns", padx=4)
         ttk.Label(
             toolbar,
-            text="左键：放置/选中　右键：删除　Ctrl+左键：重叠创建　Ctrl+滚轮：缩放",
+            text="左键：放置/选中　右键：删除　Ctrl+左键：重叠/追加　Ctrl+滚轮：缩放",
             style="Hint.TLabel",
         ).grid(row=0, column=10, sticky="e")
 
@@ -1488,7 +1488,7 @@ class TechniqueEditorApp:
 
     def _add_bubble(self, x: int, y: int, after: int) -> bool:
         assert self.technique is not None
-        new_id = self.technique.max_id() + 1
+        new_id = self.technique.next_free_id()
         bubble = q.Bubble(new_id, x, y, after)
         try:
             self.technique.add_bubble(bubble)
@@ -1520,7 +1520,7 @@ class TechniqueEditorApp:
         ctrl = bool(event.state & 0x0004)
         if existing is not None:
             if ctrl:
-                new_id = self.technique.max_id() + 1
+                new_id = self.technique.next_free_id()
                 bubble = q.Bubble(new_id, x, y, existing.after + 1)
                 try:
                     self.technique.add_bubble(bubble)
@@ -1537,12 +1537,19 @@ class TechniqueEditorApp:
                 self.status_var.set(f"已选中 ({x}, {y}) 的步骤 {existing.id}")
             return "break"
 
-        max_bubble = (
-            self.technique.bubble_by_id(self.technique.max_id())
-            if self.technique.bubbles
-            else None
-        )
-        after = max_bubble.after if max_bubble is not None else 0
+        if ctrl:
+            max_after = max(
+                (bubble.after for bubble in self.technique.bubbles),
+                default=-1,
+            )
+            after = max_after + 1
+        else:
+            max_bubble = (
+                self.technique.bubble_by_id(self.technique.max_id())
+                if self.technique.bubbles
+                else None
+            )
+            after = max_bubble.after if max_bubble is not None else 0
         if self._add_bubble(x, y, after):
             self.status_var.set(f"已在 ({x}, {y}) 放置新步骤")
         return "break"
