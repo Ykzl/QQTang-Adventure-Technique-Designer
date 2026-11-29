@@ -17,6 +17,34 @@ import tkinter as tk
 import qqtang_common as q
 
 
+VIEW_ORIGINAL = "original"
+VIEW_MIRROR_H = "mirror_h"
+VIEW_MIRROR_V = "mirror_v"
+VIEW_ROTATE_CCW = "rotate_ccw"
+VIEW_ROTATE_180 = "rotate_180"
+VIEW_ROTATE_CW = "rotate_cw"
+VIEW_MIRROR_MAIN = "mirror_main"
+VIEW_MIRROR_ANTI = "mirror_anti"
+
+VIEW_OPTIONS = (
+    (VIEW_ORIGINAL, "原视图"),
+    (VIEW_MIRROR_H, "左右镜像"),
+    (VIEW_MIRROR_V, "上下镜像"),
+    (VIEW_ROTATE_CCW, "逆旋90°"),
+    (VIEW_ROTATE_180, "旋转180°"),
+    (VIEW_ROTATE_CW, "顺旋90°"),
+    (VIEW_MIRROR_MAIN, "沿主对角线镜像"),
+    (VIEW_MIRROR_ANTI, "沿副对角线镜像"),
+)
+VIEW_MODE_VALUES = {value for value, _label in VIEW_OPTIONS}
+VIEW_SIZE_SWAPPED = {
+    VIEW_ROTATE_CCW,
+    VIEW_ROTATE_CW,
+    VIEW_MIRROR_MAIN,
+    VIEW_MIRROR_ANTI,
+}
+
+
 @dataclass
 class EntryView:
     name: str
@@ -48,8 +76,7 @@ class TechniqueCanvas(q.ChunkCanvas):
         self.app = app
         self.map_data: q.MapData | None = None
         self.technique: q.TechniqueData | None = None
-        self.mirror_x = False
-        self.mirror_y = False
+        self.view_mode = VIEW_ORIGINAL
         super().__init__(master, background="#374151", on_view_change=app.on_view_change)
 
     # -- content ---------------------------------------------------------
@@ -61,46 +88,85 @@ class TechniqueCanvas(q.ChunkCanvas):
     ) -> None:
         self.map_data = map_data
         self.technique = technique
-        if map_data is None:
-            self.set_map(0, 0)
-        else:
-            self.set_map(map_data.width, map_data.height)
+        width, height = self._view_dimensions()
+        self.set_map(width, height)
 
-    def reset_mirror(self) -> None:
-        """Reset view-only mirroring before a different technique is shown."""
-        self.mirror_x = False
-        self.mirror_y = False
+    def reset_view_mode(self) -> None:
+        """Reset the view-only transform before a different technique is shown."""
+        self.view_mode = VIEW_ORIGINAL
 
-    def set_mirror(self, mirror_x: bool, mirror_y: bool) -> None:
-        """Flip view coordinates without changing any technique data."""
-        mirror_x = bool(mirror_x)
-        mirror_y = bool(mirror_y)
-        if mirror_x == self.mirror_x and mirror_y == self.mirror_y:
+    def set_view_mode(self, mode: str) -> None:
+        """Apply a view-only transform without changing technique data."""
+        if mode not in VIEW_MODE_VALUES:
+            mode = VIEW_ORIGINAL
+        if mode == self.view_mode:
             return
-        self.mirror_x = mirror_x
-        self.mirror_y = mirror_y
-        self.redraw_all()
-        self.redraw_all_bubbles()
-        self.flush()
+        self.view_mode = mode
+        width, height = self._view_dimensions()
+        self.set_map(width, height)
 
-    def _flip_cell(self, x: int, y: int) -> tuple[int, int]:
-        if self.mirror_x:
-            x = self.map_width - 1 - x
-        if self.mirror_y:
-            y = self.map_height - 1 - y
+    def _view_dimensions(self) -> tuple[int, int]:
+        if self.map_data is None:
+            return 0, 0
+        if self.view_mode in VIEW_SIZE_SWAPPED:
+            return self.map_data.height, self.map_data.width
+        return self.map_data.width, self.map_data.height
+
+    def _data_to_view(self, x: int, y: int) -> tuple[int, int]:
+        """Map a data cell to its displayed cell; data is never mutated."""
+        assert self.map_data is not None
+        width = self.map_data.width
+        height = self.map_data.height
+        mode = self.view_mode
+        if mode == VIEW_MIRROR_H:
+            return width - 1 - x, y
+        if mode == VIEW_MIRROR_V:
+            return x, height - 1 - y
+        if mode == VIEW_ROTATE_180:
+            return width - 1 - x, height - 1 - y
+        if mode == VIEW_ROTATE_CCW:
+            return y, width - 1 - x
+        if mode == VIEW_ROTATE_CW:
+            return height - 1 - y, x
+        if mode == VIEW_MIRROR_MAIN:
+            return y, x
+        if mode == VIEW_MIRROR_ANTI:
+            return height - 1 - y, width - 1 - x
+        return x, y
+
+    def _view_to_data(self, x: int, y: int) -> tuple[int, int]:
+        """Map a displayed cell back to data for clicks and background colors."""
+        assert self.map_data is not None
+        width = self.map_data.width
+        height = self.map_data.height
+        mode = self.view_mode
+        if mode == VIEW_MIRROR_H:
+            return width - 1 - x, y
+        if mode == VIEW_MIRROR_V:
+            return x, height - 1 - y
+        if mode == VIEW_ROTATE_180:
+            return width - 1 - x, height - 1 - y
+        if mode == VIEW_ROTATE_CCW:
+            return width - 1 - y, x
+        if mode == VIEW_ROTATE_CW:
+            return y, height - 1 - x
+        if mode == VIEW_MIRROR_MAIN:
+            return y, x
+        if mode == VIEW_MIRROR_ANTI:
+            return width - 1 - y, height - 1 - x
         return x, y
 
     def _display_color_at(self, x: int, y: int) -> str:
         if self.map_data is None:
             return q.DEFAULT_COLOR
-        data_x, data_y = self._flip_cell(x, y)
+        data_x, data_y = self._view_to_data(x, y)
         return self.map_data.color_at(data_x, data_y)
 
     def cell_at_event(self, event: tk.Event) -> tuple[int, int] | None:
         cell = super().cell_at_event(event)
-        if cell is None:
+        if cell is None or self.map_data is None:
             return None
-        return self._flip_cell(*cell)
+        return self._view_to_data(*cell)
 
     def draw_chunk(self, chunk_x: int, chunk_y: int, tag: str) -> None:
         if self.map_data is None:
@@ -149,7 +215,7 @@ class TechniqueCanvas(q.ChunkCanvas):
         selected_id = self.app.selected_id
         normal_width = 2 if size >= 12 else 1
 
-        display_x, display_y = self._flip_cell(x, y)
+        display_x, display_y = self._data_to_view(x, y)
         cell_left = self.margin + display_x * size
         cell_top = self.margin + display_y * size
 
@@ -170,12 +236,8 @@ class TechniqueCanvas(q.ChunkCanvas):
             offset = index * layer_step
             local_x = base_x + offset
             local_y = base_y + offset
-            # Mirror the layout inside the cell as well, so overlapping
-            # steps keep the same visual relationship after a view flip.
-            if self.mirror_x:
-                local_x = size - local_x
-            if self.mirror_y:
-                local_y = size - local_y
+            # Cell contents stay upright: steps always stack from the
+            # top-left toward the bottom-right, regardless of view mode.
             center_x = cell_left + local_x
             center_y = cell_top + local_y
             color = q.bubble_color(bubble.after)
@@ -249,8 +311,7 @@ class TechniqueEditorApp:
         self.status_var = tk.StringVar(root, value="就绪")
         self.cursor_var = tk.StringVar(root, value="坐标：—")
         self.zoom_var = tk.StringVar(root, value="缩放：28 像素/格")
-        self.mirror_x_var = tk.BooleanVar(root, value=False)
-        self.mirror_y_var = tk.BooleanVar(root, value=False)
+        self.view_mode_var = tk.StringVar(root, value=VIEW_ORIGINAL)
 
         self._build_ui()
         self._bind_events()
@@ -398,10 +459,36 @@ class TechniqueEditorApp:
     def _build_right_panel(self) -> None:
         self.right_panel = ttk.Frame(self.paned, padding=(4, 10, 10, 8))
         self.right_panel.columnconfigure(0, weight=1)
+        self.right_panel.rowconfigure(0, weight=1)
         self.paned.add(self.right_panel, weight=0)
 
+        background = (
+            ttk.Style(self.root).lookup("TFrame", "background")
+            or self.root.cget("background")
+        )
+        self.right_canvas = tk.Canvas(
+            self.right_panel,
+            background=background,
+            highlightthickness=0,
+            borderwidth=0,
+            width=335,
+        )
+        self.right_canvas.grid(row=0, column=0, sticky="nsew")
+        self.right_scrollbar = ttk.Scrollbar(
+            self.right_panel, orient=tk.VERTICAL, command=self.right_canvas.yview
+        )
+        self.right_scrollbar.grid(row=0, column=1, sticky="ns")
+        self.right_canvas.configure(yscrollcommand=self.right_scrollbar.set)
+        self.right_inner = ttk.Frame(self.right_canvas)
+        self.right_inner.columnconfigure(0, weight=1)
+        self._right_window = self.right_canvas.create_window(
+            (0, 0), window=self.right_inner, anchor="nw"
+        )
+        self.right_inner.bind("<Configure>", self._on_right_inner_configure)
+        self.right_canvas.bind("<Configure>", self._on_right_canvas_configure)
+
         technique_frame = ttk.LabelFrame(
-            self.right_panel, text="招式属性", style="Section.TLabelframe", padding=9
+            self.right_inner, text="招式属性", style="Section.TLabelframe", padding=9
         )
         technique_frame.grid(row=0, column=0, sticky="ew")
         technique_frame.columnconfigure(1, weight=1)
@@ -449,9 +536,9 @@ class TechniqueEditorApp:
         self.desc_text.grid(row=4, column=1, sticky="ew", padx=(8, 0), pady=(6, 3))
 
         stats_frame = ttk.LabelFrame(
-            self.right_panel, text="统计", style="Section.TLabelframe", padding=9
+            self.right_inner, text="统计", style="Section.TLabelframe", padding=9
         )
-        stats_frame.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        stats_frame.grid(row=2, column=0, sticky="ew", pady=(10, 0))
         stats_frame.columnconfigure(1, weight=1)
         stat_rows = (
             ("最高倍数", self.max_var),
@@ -466,9 +553,9 @@ class TechniqueEditorApp:
             )
 
         step_frame = ttk.LabelFrame(
-            self.right_panel, text="选中步骤", style="Section.TLabelframe", padding=9
+            self.right_inner, text="选中步骤", style="Section.TLabelframe", padding=9
         )
-        step_frame.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        step_frame.grid(row=3, column=0, sticky="ew", pady=(10, 0))
         step_frame.columnconfigure(1, weight=1)
         ttk.Label(step_frame, textvariable=self.selected_title_var, style="Hint.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 6)
@@ -508,26 +595,32 @@ class TechniqueEditorApp:
             justify=tk.LEFT,
         ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(7, 0))
 
-        mirror_row = ttk.Frame(self.right_panel)
-        mirror_row.grid(row=3, column=0, sticky="ew", pady=(5, 0))
-        ttk.Label(mirror_row, text="视图：", style="Hint.TLabel").grid(
-            row=0, column=0, sticky="w", padx=(0, 4)
+        view_frame = ttk.LabelFrame(
+            self.right_inner, text="视图", style="Section.TLabelframe", padding=7
         )
-        self.mirror_x_check = ttk.Checkbutton(
-            mirror_row,
-            text="左右镜像",
-            variable=self.mirror_x_var,
-            command=self._apply_mirror,
-        )
-        self.mirror_x_check.grid(row=0, column=1, sticky="w")
-        self.mirror_y_check = ttk.Checkbutton(
-            mirror_row,
-            text="上下镜像",
-            variable=self.mirror_y_var,
-            command=self._apply_mirror,
-        )
-        self.mirror_y_check.grid(row=0, column=2, sticky="w", padx=(10, 0))
+        view_frame.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        for column in range(3):
+            view_frame.columnconfigure(column, weight=1)
+        self.view_mode_buttons: list[ttk.Radiobutton] = []
+        for index, (value, label) in enumerate(VIEW_OPTIONS):
+            row, column = divmod(index, 3)
+            button = ttk.Radiobutton(
+                view_frame,
+                text=label,
+                value=value,
+                variable=self.view_mode_var,
+                command=self._apply_view_mode,
+            )
+            button.grid(
+                row=row,
+                column=column,
+                sticky="w",
+                pady=(0 if row == 0 else 3, 0),
+            )
+            self.view_mode_buttons.append(button)
 
+        self._bind_right_mousewheel(self.right_canvas)
+        self._bind_right_mousewheel(self.right_inner)
         self._set_right_controls_enabled(False)
 
     # ==================================================================
@@ -557,6 +650,41 @@ class TechniqueEditorApp:
         except tk.TclError:
             pass
 
+    def _on_right_inner_configure(self, _event: tk.Event | None = None) -> None:
+        self._sync_right_scrollregion()
+
+    def _on_right_canvas_configure(self, event: tk.Event) -> None:
+        self.right_canvas.itemconfigure(self._right_window, width=event.width)
+        self._sync_right_scrollregion()
+
+    def _sync_right_scrollregion(self) -> None:
+        height = max(
+            self.right_inner.winfo_reqheight(),
+            self.right_canvas.winfo_height(),
+        )
+        self.right_canvas.configure(
+            scrollregion=(
+                0,
+                0,
+                self.right_canvas.winfo_width(),
+                height,
+            )
+        )
+
+    def _on_right_mousewheel(self, event: tk.Event) -> str:
+        if self.right_inner.winfo_reqheight() <= self.right_canvas.winfo_height():
+            return "break"
+        step = -3 if event.delta > 0 else 3
+        self.right_canvas.yview_scroll(step, "units")
+        return "break"
+
+    def _bind_right_mousewheel(self, widget: tk.Misc) -> None:
+        if isinstance(widget, (tk.Text, ttk.Spinbox, ttk.Combobox)):
+            return
+        widget.bind("<MouseWheel>", self._on_right_mousewheel, add="+")
+        for child in widget.winfo_children():
+            self._bind_right_mousewheel(child)
+
     def on_view_change(self) -> None:
         self._update_zoom_label()
 
@@ -564,13 +692,13 @@ class TechniqueEditorApp:
         if hasattr(self, "zoom_var"):
             self.zoom_var.set(f"缩放：{self.view.cell_size} 像素/格")
 
-    def _apply_mirror(self) -> None:
-        self.view.set_mirror(self.mirror_x_var.get(), self.mirror_y_var.get())
+    def _apply_view_mode(self) -> None:
+        self.view.set_view_mode(self.view_mode_var.get())
 
-    def _reset_mirror_state(self) -> None:
-        self.mirror_x_var.set(False)
-        self.mirror_y_var.set(False)
-        self.view.reset_mirror()
+    def _reset_view_state(self) -> None:
+        self.view_mode_var.set(VIEW_ORIGINAL)
+        self.view.reset_view_mode()
+        self.right_canvas.yview_moveto(0)
 
     def _update_title(self) -> None:
         if self.technique is None:
@@ -591,8 +719,8 @@ class TechniqueEditorApp:
         self.name_entry.configure(state=state)
         self.difficulty_spin.configure(state=state)
         self.desc_text.configure(state=state)
-        self.mirror_x_check.configure(state=state)
-        self.mirror_y_check.configure(state=state)
+        for button in self.view_mode_buttons:
+            button.configure(state=state)
 
     # ==================================================================
     # Left library
@@ -934,7 +1062,7 @@ class TechniqueEditorApp:
         self.current_stats = None
         self.selected_id = None
         self.dirty = False
-        self._reset_mirror_state()
+        self._reset_view_state()
         self.view.set_content(None, None)
         self.center_hint.configure(text=message)
         self.center_hint.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
@@ -958,7 +1086,7 @@ class TechniqueEditorApp:
         self.current_stats = q.compute_technique_stats(map_data, technique)
 
         self.center_hint.place_forget()
-        self._reset_mirror_state()
+        self._reset_view_state()
         self.view.set_content(map_data, technique)
         self._sync_right_panel()
         self._update_title()
