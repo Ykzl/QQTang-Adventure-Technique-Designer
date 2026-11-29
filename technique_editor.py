@@ -73,7 +73,29 @@ class TechniqueEntry:
     steps: int
     bubble_count: int
     thumbnail: tk.PhotoImage | None
+    file_mtime_ns: int = 0
+    file_size: int = 0
+    map_mtime_ns: int = 0
+    warning: str | None = None
     saved: EntryView | None = None
+
+
+@dataclass
+class TechniqueCard:
+    key: str
+    frame: tk.Frame
+    body: tk.Frame
+    info: tk.Frame
+    thumb_label: tk.Label | None
+    delete_label: tk.Label
+    name_label: tk.Label
+    row1: tk.Label
+    row2: tk.Label
+    row3: tk.Label
+    thumbnail: tk.PhotoImage | None
+    entry: TechniqueEntry
+    current: bool
+    visible: bool = False
 
 
 class TechniqueCanvas(q.ChunkCanvas):
@@ -297,8 +319,8 @@ class TechniqueEditorApp:
 
         self._syncing = False
         self._search_query = ""
-        self._thumb_refs: list[tk.PhotoImage] = []
-        self._cards: list[tuple[str, tk.Frame, list[tk.Widget]]] = []
+        self._cards: dict[str, TechniqueCard] = {}
+        self._empty_label: tk.Label | None = None
 
         self.name_var = tk.StringVar(root)
         self.map_name_var = tk.StringVar(root, value="—")
@@ -739,8 +761,15 @@ class TechniqueEditorApp:
     def map_path_for(self, map_filename: str) -> Path:
         return q.MAPS_DIR / Path(map_filename).name
 
+    @staticmethod
+    def _file_mtime_ns(path: Path) -> int:
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return 0
+
     def reload_library(self, select_path: Path | None = None) -> None:
-        """Re-read techniques/ from disk.  Called at startup and after a save."""
+        """Re-read techniques/ from disk, reusing files that did not change."""
         q.ensure_data_dirs()
         entries: list[TechniqueEntry] = []
         warnings: list[str] = []
@@ -750,6 +779,22 @@ class TechniqueEditorApp:
         )
         for path in paths:
             try:
+                file_stat = path.stat()
+                key = self._path_key(path)
+                cached = self.entries_by_path.get(key)
+                if (
+                    cached is not None
+                    and cached.warning is None
+                    and cached.file_mtime_ns == file_stat.st_mtime_ns
+                    and cached.file_size == file_stat.st_size
+                ):
+                    cached_map_mtime = self._file_mtime_ns(
+                        self.map_path_for(cached.data.map_filename)
+                    )
+                    if cached.map_mtime_ns == cached_map_mtime:
+                        entries.append(cached)
+                        continue
+
                 payload = q.read_json_file(path)
                 if not isinstance(payload, dict):
                     raise ValueError("根节点不是对象")
@@ -779,8 +824,9 @@ class TechniqueEditorApp:
                     )
 
                 thumbnail = q.build_thumbnail(map_data, technique.bubbles, self.root)
-                stat = path.stat()
-                created = float(getattr(stat, "st_birthtime", stat.st_ctime))
+                created = float(
+                    getattr(file_stat, "st_birthtime", file_stat.st_ctime)
+                )
                 entry = TechniqueEntry(
                     path=path,
                     data=technique,
@@ -792,6 +838,10 @@ class TechniqueEditorApp:
                     steps=stats.steps,
                     bubble_count=stats.bubble_count,
                     thumbnail=thumbnail,
+                    file_mtime_ns=file_stat.st_mtime_ns,
+                    file_size=file_stat.st_size,
+                    map_mtime_ns=self._file_mtime_ns(map_path),
+                    warning=map_problem,
                 )
                 entry.saved = self._snapshot(entry)
                 entries.append(entry)
@@ -804,15 +854,15 @@ class TechniqueEditorApp:
         self.entries = entries
         self.entries_by_path = {self._path_key(entry.path): entry for entry in entries}
         self.load_warnings = warnings
+        if select_path is not None:
+            self.current_path = Path(select_path)
+            self.current_path_key = self._path_key(select_path)
         self._refresh_library_view()
 
         if warnings:
             self.status_var.set(f"招式列表已读取；{len(warnings)} 个文件或地图有问题")
         else:
             self.status_var.set(f"招式列表已读取，共 {len(entries)} 个招式")
-        if select_path is not None:
-            self.current_path = Path(select_path)
-            self.current_path_key = self._path_key(select_path)
 
     @staticmethod
     def _entry_sort_key(
@@ -853,13 +903,12 @@ class TechniqueEditorApp:
         entry.steps = saved.steps
         entry.bubble_count = saved.bubble_count
         entry.thumbnail = saved.thumbnail
+        if hasattr(self, "list_inner"):
+            self._update_current_card()
 
-    def _refresh_library_view(self) -> None:
-        if not hasattr(self, "list_inner"):
-            return
-        self.entries.sort(key=self._entry_sort_key)
+    def _visible_entries(self) -> list[TechniqueEntry]:
         tokens = q.parse_search_tokens(self._search_query)
-        visible = [
+        return [
             entry
             for entry in self.entries
             if q.matches_search(
@@ -873,86 +922,221 @@ class TechniqueEditorApp:
             )
         ]
 
+    def _update_count(self, visible_count: int) -> None:
         total = len(self.entries)
-        if tokens:
-            self.count_var.set(f"{len(visible)} / {total} 个招式")
+        if q.parse_search_tokens(self._search_query):
+            self.count_var.set(f"{visible_count} / {total} 个招式")
         else:
             self.count_var.set(f"共 {total} 个招式")
 
-        yview = self.list_canvas.yview()
-        for child in self.list_inner.winfo_children():
-            child.destroy()
-        self._thumb_refs.clear()
-        self._cards.clear()
+    def _clear_empty_label(self) -> None:
+        if self._empty_label is not None:
+            self._empty_label.destroy()
+            self._empty_label = None
 
-        if not visible:
-            message = (
-                "没有匹配的招式"
-                if total > 0
-                else "尚无招式。点击“新建”创建第一个招式。"
-            )
-            tk.Label(
+    def _show_empty_label(self) -> None:
+        message = (
+            "没有匹配的招式"
+            if self.entries
+            else "尚无招式。点击“新建”创建第一个招式。"
+        )
+        if self._empty_label is None:
+            self._empty_label = tk.Label(
                 self.list_inner,
-                text=message,
                 background="#EEF2F7",
                 foreground="#6B7280",
                 wraplength=280,
                 justify=tk.LEFT,
                 padx=12,
                 pady=18,
-            ).pack(fill=tk.X, padx=4, pady=4)
-        else:
-            for entry in visible:
-                self._create_card(entry)
+            )
+        self._empty_label.configure(text=message)
+        if not self._empty_label.winfo_manager():
+            self._empty_label.pack(fill=tk.X, padx=4, pady=4)
 
+    def _sync_visible_cards(self) -> None:
+        visible = self._visible_entries()
+        for card in self._cards.values():
+            if card.visible:
+                card.frame.pack_forget()
+                card.visible = False
+        if visible:
+            self._clear_empty_label()
+            for entry in visible:
+                card = self._cards.get(self._path_key(entry.path))
+                if card is None:
+                    continue
+                card.frame.pack(fill=tk.X, padx=4, pady=3)
+                card.visible = True
+        else:
+            self._show_empty_label()
+        self._update_count(len(visible))
+
+    def _finalize_list_layout(
+        self, yview: tuple[float, float] | None = None
+    ) -> None:
         self.list_inner.update_idletasks()
         self.list_canvas.configure(scrollregion=self.list_canvas.bbox("all"))
-        if yview and total > 0:
+        if yview is not None:
             try:
                 self.list_canvas.yview_moveto(yview[0])
             except tk.TclError:
                 pass
 
-    def _update_card_highlights(self) -> None:
-        for key, card, widgets in self._cards:
-            is_current = (
-                self.current_path_key is not None and key == self.current_path_key
-            )
-            background = "#DBEAFE" if is_current else "#FFFFFF"
-            border = "#2563EB" if is_current else "#CBD5E1"
-            card.configure(
-                background=background,
-                highlightbackground=border,
-                highlightcolor=border,
-            )
-            for widget in widgets:
-                widget.configure(background=background)
+    def _apply_library_filter(self) -> None:
+        if not hasattr(self, "list_inner"):
+            return
+        self.entries.sort(key=self._entry_sort_key)
+        yview = self.list_canvas.yview()
+        self._sync_visible_cards()
+        self._finalize_list_layout(yview)
 
-    def _create_card(self, entry: TechniqueEntry) -> None:
-        key = self._path_key(entry.path)
-        is_current = self.current_path_key is not None and key == self.current_path_key
-        bg = "#DBEAFE" if is_current else "#FFFFFF"
+    def _refresh_library_view(self) -> None:
+        if not hasattr(self, "list_inner"):
+            return
+        self.entries.sort(key=self._entry_sort_key)
+        self.entries_by_path = {
+            self._path_key(entry.path): entry for entry in self.entries
+        }
+        entry_keys = set(self.entries_by_path)
+        structure_changed = False
+        for key in list(self._cards):
+            if key not in entry_keys:
+                card = self._cards.pop(key)
+                card.frame.destroy()
+                structure_changed = True
+
+        for entry in self.entries:
+            key = self._path_key(entry.path)
+            card = self._cards.get(key)
+            if card is None:
+                card = self._build_card(entry)
+                self._cards[key] = card
+                structure_changed = True
+            elif card.entry is not entry:
+                if not self._update_card(entry, card):
+                    card.frame.destroy()
+                    card = self._build_card(entry)
+                    self._cards[key] = card
+                    structure_changed = True
+        self._update_card_highlights()
+
+        desired_keys = [
+            self._path_key(entry.path) for entry in self._visible_entries()
+        ]
+        yview: tuple[float, float] | None = None
+        if structure_changed or self._packed_card_keys() != desired_keys:
+            yview = self.list_canvas.yview()
+            self._sync_visible_cards()
+        else:
+            if desired_keys:
+                self._clear_empty_label()
+            else:
+                self._show_empty_label()
+            self._update_count(len(desired_keys))
+        self._finalize_list_layout(yview)
+
+    def _packed_card_keys(self) -> list[str]:
+        frame_keys = {
+            id(card.frame): card.key for card in self._cards.values()
+        }
+        return [
+            frame_keys[id(child)]
+            for child in self.list_inner.pack_slaves()
+            if id(child) in frame_keys
+        ]
+
+    @staticmethod
+    def _card_colors(key: str, current_key: str | None) -> tuple[str, str]:
+        is_current = current_key is not None and key == current_key
+        background = "#DBEAFE" if is_current else "#FFFFFF"
         border = "#2563EB" if is_current else "#CBD5E1"
-        card = tk.Frame(
+        return background, border
+
+    @staticmethod
+    def _card_background_widgets(card: TechniqueCard) -> list[tk.Widget]:
+        widgets: list[tk.Widget] = [
+            card.frame,
+            card.body,
+            card.info,
+            card.delete_label,
+            card.name_label,
+            card.row1,
+            card.row2,
+            card.row3,
+        ]
+        if card.thumb_label is not None:
+            widgets.append(card.thumb_label)
+        return widgets
+
+    def _update_card_highlight(self, card: TechniqueCard) -> None:
+        is_current = (
+            self.current_path_key is not None
+            and card.key == self.current_path_key
+        )
+        if card.current == is_current:
+            return
+        card.current = is_current
+        background, border = self._card_colors(card.key, self.current_path_key)
+        card.frame.configure(
+            background=background,
+            highlightbackground=border,
+            highlightcolor=border,
+        )
+        for widget in self._card_background_widgets(card):
+            widget.configure(background=background)
+
+    def _update_card_highlights(self) -> None:
+        for card in self._cards.values():
+            self._update_card_highlight(card)
+
+    def _update_card(self, entry: TechniqueEntry, card: TechniqueCard) -> bool:
+        card.name_label.configure(text=entry.name.strip() or "未命名")
+        max_text = (
+            "数据非法" if entry.max_multiplier is None else str(entry.max_multiplier)
+        )
+        segments_text = "数据非法" if entry.segments is None else str(entry.segments)
+        card.row1.configure(text=f"难度 {entry.difficulty}    段数 {segments_text}")
+        card.row2.configure(text=f"最高倍数 {max_text}    步数 {entry.steps}")
+        card.row3.configure(text=f"泡泡数量 {entry.bubble_count}")
+        if entry.thumbnail is not card.thumbnail:
+            if (entry.thumbnail is None) != (card.thumb_label is None):
+                return False
+            if card.thumb_label is not None:
+                card.thumb_label.configure(image=entry.thumbnail)
+            card.thumbnail = entry.thumbnail
+        card.entry = entry
+        return True
+
+    def _build_card(self, entry: TechniqueEntry) -> TechniqueCard:
+        key = self._path_key(entry.path)
+        is_current = (
+            self.current_path_key is not None and key == self.current_path_key
+        )
+        bg, border = self._card_colors(key, self.current_path_key)
+        frame = tk.Frame(
             self.list_inner,
             background=bg,
             highlightbackground=border,
             highlightcolor=border,
             highlightthickness=1,
         )
-        card.pack(fill=tk.X, padx=4, pady=3)
-        body = tk.Frame(card, background=bg)
+        body = tk.Frame(frame, background=bg)
         body.pack(fill=tk.X, padx=7, pady=6)
         body.columnconfigure(1, weight=1)
 
         info = tk.Frame(body, background=bg)
+        thumb_label: tk.Label | None = None
         if entry.thumbnail is not None:
-            thumb = tk.Label(body, image=entry.thumbnail, background=bg, borderwidth=0)
-            thumb.grid(row=0, column=0, rowspan=4, sticky="nw", padx=(0, 7))
-            self._thumb_refs.append(entry.thumbnail)
-            clickable = [card, body, info, thumb]
+            thumb_label = tk.Label(
+                body, image=entry.thumbnail, background=bg, borderwidth=0
+            )
+            thumb_label.grid(
+                row=0, column=0, rowspan=4, sticky="nw", padx=(0, 7)
+            )
+            clickable: list[tk.Widget] = [frame, body, info, thumb_label]
         else:
-            clickable = [card, body, info]
+            clickable = [frame, body, info]
         info.grid(row=0, column=1, sticky="nsew")
 
         delete_label = tk.Label(
@@ -969,10 +1153,9 @@ class TechniqueEditorApp:
             lambda _event, p=entry.path: self._delete_entry(p),
         )
 
-        name_text = entry.name.strip() or "未命名"
         name_label = tk.Label(
             info,
-            text=name_text,
+            text=entry.name.strip() or "未命名",
             background=bg,
             foreground="#111827",
             anchor="w",
@@ -1020,20 +1203,76 @@ class TechniqueEditorApp:
             except tk.TclError:
                 pass
             widget.bind("<Button-1>", handler)
-        self._bind_wheel_recursive(card)
-        bg_widgets: list[tk.Widget] = [
-            card,
-            body,
-            info,
-            delete_label,
-            name_label,
-            row1,
-            row2,
-            row3,
-        ]
-        if entry.thumbnail is not None:
-            bg_widgets.append(thumb)
-        self._cards.append((key, card, bg_widgets))
+        self._bind_wheel_recursive(frame)
+        return TechniqueCard(
+            key=key,
+            frame=frame,
+            body=body,
+            info=info,
+            thumb_label=thumb_label,
+            delete_label=delete_label,
+            name_label=name_label,
+            row1=row1,
+            row2=row2,
+            row3=row3,
+            thumbnail=entry.thumbnail,
+            entry=entry,
+            current=is_current,
+        )
+
+    def _update_current_card(self) -> None:
+        entry = self._current_entry()
+        if entry is None:
+            return
+        self.entries.sort(key=self._entry_sort_key)
+        key = self._path_key(entry.path)
+        card = self._cards.get(key)
+        if card is None:
+            return
+        if not self._update_card(entry, card):
+            card.frame.destroy()
+            card = self._build_card(entry)
+            self._cards[key] = card
+        self._update_card_highlight(card)
+        self._reposition_card(key)
+
+    def _reposition_card(self, key: str) -> None:
+        entry = self.entries_by_path.get(key)
+        card = self._cards.get(key)
+        if entry is None or card is None:
+            return
+        visible = self._visible_entries()
+        index = next(
+            (i for i, item in enumerate(visible) if item is entry), -1
+        )
+        if index < 0:
+            if card.visible:
+                card.frame.pack_forget()
+                card.visible = False
+            if not any(item.visible for item in self._cards.values()):
+                self._show_empty_label()
+            self._update_count(len(visible))
+            self._finalize_list_layout()
+            return
+
+        self._clear_empty_label()
+        next_card: TechniqueCard | None = None
+        for item in visible[index + 1 :]:
+            candidate = self._cards.get(self._path_key(item.path))
+            if candidate is not None and candidate.visible:
+                next_card = candidate
+                break
+        if card.visible:
+            card.frame.pack_forget()
+        if next_card is not None:
+            card.frame.pack(
+                fill=tk.X, padx=4, pady=3, before=next_card.frame
+            )
+        else:
+            card.frame.pack(fill=tk.X, padx=4, pady=3)
+        card.visible = True
+        self._update_count(len(visible))
+        self._finalize_list_layout()
 
     def _bind_wheel_recursive(self, widget: tk.Misc) -> None:
         widget.bind("<MouseWheel>", self._on_list_mousewheel, add="+")
@@ -1060,7 +1299,7 @@ class TechniqueEditorApp:
 
     def _apply_search(self, _event: tk.Event | None = None) -> str:
         self._search_query = self.search_var.get()
-        self._refresh_library_view()
+        self._apply_library_filter()
         return "break"
 
     def _clear_filter(self) -> None:
@@ -1085,7 +1324,7 @@ class TechniqueEditorApp:
         self.center_hint.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
         self._sync_right_panel()
         self._update_title()
-        self._refresh_library_view()
+        self._update_card_highlights()
         self._update_zoom_label()
 
     def _set_current(
@@ -1093,8 +1332,6 @@ class TechniqueEditorApp:
         technique: q.TechniqueData,
         map_data: q.MapData,
         path: Path | None,
-        *,
-        refresh_list: bool = True,
     ) -> None:
         self.technique = technique
         self.map_data = map_data
@@ -1109,10 +1346,7 @@ class TechniqueEditorApp:
         self.view.set_content(map_data, technique)
         self._sync_right_panel()
         self._update_title()
-        if refresh_list:
-            self._refresh_library_view()
-        else:
-            self._update_card_highlights()
+        self._update_card_highlights()
         self._update_zoom_label()
 
     def _confirm_discard(self) -> bool:
@@ -1175,7 +1409,7 @@ class TechniqueEditorApp:
             description="",
             bubbles=[],
         )
-        self._set_current(data, map_data, None, refresh_list=False)
+        self._set_current(data, map_data, None)
         self.status_var.set("已新建招式；保存时再决定文件名")
         self._update_title()
         self._update_zoom_label()
@@ -1265,6 +1499,7 @@ class TechniqueEditorApp:
             self._mark_dirty()
         self._apply_step_properties()
         self._sync_current_entry_preview()
+        self._update_current_card()
 
     def save_current(self) -> bool:
         if self.technique is None:
@@ -1307,9 +1542,18 @@ class TechniqueEditorApp:
         except Exception as exc:
             messagebox.showerror("保存失败", f"{path}\n\n{exc}", parent=self.root)
             return False
+        old_key = self.current_path_key
+        new_key = self._path_key(path)
+        if old_key is not None and old_key != new_key:
+            # The old file was not written by "save as"; keep its card in sync
+            # with that file instead of the unsaved preview.
+            self._restore_current_entry_preview()
         self.current_path = Path(path)
-        self.current_path_key = self._path_key(path)
+        self.current_path_key = new_key
         self.dirty = False
+        cached = self.entries_by_path.get(new_key)
+        if cached is not None:
+            cached.file_mtime_ns = -1
         self.reload_library(select_path=path)
         self._update_title()
         self.status_var.set(f"已保存：{path.name}")
@@ -1327,6 +1571,7 @@ class TechniqueEditorApp:
             self.technique.name = value
             self._mark_dirty()
             self._sync_current_entry_preview()
+            self._update_current_card()
             self._update_title()
 
     def _commit_difficulty(self) -> None:
@@ -1348,6 +1593,7 @@ class TechniqueEditorApp:
             self.technique.difficulty = value
             self._mark_dirty()
             self._sync_current_entry_preview()
+            self._update_current_card()
         self.difficulty_var.set(str(value))
 
     def _on_description_modified(self, _event: tk.Event) -> None:
@@ -1607,6 +1853,7 @@ class TechniqueEditorApp:
         self.current_stats = q.compute_technique_stats(self.map_data, self.technique)
         self._show_stats(self.current_stats)
         self._sync_current_entry_preview(regenerate_thumbnail=thumbnail)
+        self._update_current_card()
         self._update_title()
         self.view.refresh_bubble_cells(affected_cells)
 
@@ -1679,12 +1926,23 @@ class TechniqueEditorApp:
         except Exception as exc:
             messagebox.showerror("删除失败", str(exc), parent=self.root)
             return
-        self.entries = [item for item in self.entries if self._path_key(item.path) != self._path_key(path)]
-        self.entries_by_path.pop(self._path_key(path), None)
-        if self.current_path_key == self._path_key(path):
+        key = self._path_key(path)
+        self.entries = [
+            item for item in self.entries if self._path_key(item.path) != key
+        ]
+        self.entries_by_path.pop(key, None)
+        card = self._cards.pop(key, None)
+        if card is not None:
+            card.frame.destroy()
+        if self.current_path_key == key:
             self.show_empty("招式已删除。请从左侧打开其它招式，或点击“新建”。")
+        visible = self._visible_entries()
+        if not any(item.visible for item in self._cards.values()):
+            self._show_empty_label()
         else:
-            self._refresh_library_view()
+            self._clear_empty_label()
+        self._update_count(len(visible))
+        self._finalize_list_layout()
         self.status_var.set(f"已删除：{entry.path.name}")
 
     def _destroy_window(self) -> None:
