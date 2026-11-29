@@ -112,18 +112,20 @@ class TechniqueCanvas(q.ChunkCanvas):
         normal_width = 2 if size >= 12 else 1
 
         count = len(bubbles)
-        diameter = max(1.0, size * (1.0 - 0.05 * count))
+        diameter = max(1.0, size * (1.0 - 0.10 * count))
         radius = diameter / 2.0
         base_x = self.margin + (x + 0.5) * size
         base_y = self.margin + (y + 0.5) * size
+        layer_step = 0.0
         if count > 1:
-            # The lowest layer touches the cell's left/top edges; the
-            # remaining layers keep the old 0.08-cell overlap offset.
+            # Lowest layer: left/top aligned.  Highest layer: right/bottom
+            # aligned.  Any middle layers divide that span evenly.
+            layer_step = max(0.0, size - diameter) / (count - 1)
             base_x = self.margin + x * size + radius
             base_y = self.margin + y * size + radius
 
         for index, bubble in enumerate(bubbles):
-            offset = index * 0.08 * size
+            offset = index * layer_step
             center_x = base_x + offset
             center_y = base_y + offset
             color = q.bubble_color(bubble.after)
