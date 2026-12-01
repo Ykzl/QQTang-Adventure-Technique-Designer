@@ -2,6 +2,8 @@ __pycache__/
 *.py[cod]
 *.tmp
 *.log
+techniques/
+*.txt
 
 # OS/editor metadata
 .DS_Store
